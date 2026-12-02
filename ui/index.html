@@ -642,11 +642,16 @@ function mkPath(d,cls){const p=document.createElementNS("http://www.w3.org/2000/
 // ---- node drag + link ----
 function wireNode(el,n){
   el.addEventListener("pointerdown",ev=>{if(ev.target.classList.contains("port")||ev.target.classList.contains("dash-btn"))return;
-    ev.preventDefault();ev.stopPropagation();selectNode(n.id);
-    const start=toCanvas(ev.clientX,ev.clientY),ox=start.x-n.x,oy=start.y-n.y;el.setPointerCapture(ev.pointerId);el.style.cursor="grabbing";
-    const move=m=>{const p=toCanvas(m.clientX,m.clientY);n.x=Math.max(0,p.x-ox);n.y=Math.max(0,p.y-oy);el.style.left=n.x+"px";el.style.top=n.y+"px";renderEdges();};
-    const up=()=>{el.releasePointerCapture(ev.pointerId);el.style.cursor="grab";markDirty();el.removeEventListener("pointermove",move);el.removeEventListener("pointerup",up);};
-    el.addEventListener("pointermove",move);el.addEventListener("pointerup",up);});
+    ev.preventDefault();ev.stopPropagation();
+    const start=toCanvas(ev.clientX,ev.clientY),ox=start.x-n.x,oy=start.y-n.y;
+    sel=n.id;selEdge=null;render();showNodeInspector(n.id);           // select (re-renders the node element)
+    document.body.style.cursor="grabbing";let moved=false;
+    // Listen on window so the drag survives re-renders; re-query the live node each move.
+    const move=m=>{moved=true;const p=toCanvas(m.clientX,m.clientY);n.x=Math.max(0,p.x-ox);n.y=Math.max(0,p.y-oy);
+      const live=document.querySelector('.node[data-id="'+n.id+'"]');if(live){live.style.left=n.x+"px";live.style.top=n.y+"px";}
+      renderEdges();renderMini();};
+    const up=()=>{document.body.style.cursor="";window.removeEventListener("pointermove",move);window.removeEventListener("pointerup",up);if(moved)markDirty();};
+    window.addEventListener("pointermove",move);window.addEventListener("pointerup",up);});
   el.querySelector(".port.out").addEventListener("pointerdown",ev=>{ev.preventDefault();ev.stopPropagation();
     const a=portCenter(n.id,"out"),tmp=$("tmpEdge");tmp.style.display="";
     const move=m=>{const p=toCanvas(m.clientX,m.clientY);tmp.setAttribute("d",`M ${a.x} ${a.y} L ${p.x} ${p.y}`);};
@@ -828,32 +833,37 @@ async function delProject(slug){if(!confirm("Delete project "+slug+"?"))return;
 // ===========================================================================
 function awsQuery(){const q=[];if(awsProfile)q.push("profile="+encodeURIComponent(awsProfile));if(awsRegion)q.push("region="+encodeURIComponent(awsRegion));return q.length?"?"+q.join("&"):"";}
 async function openAws(){
-  if(MODE!=="live"){openModal(`<h2>☁ Connect AWS</h2><div class="sub">Requires the control-plane backend.</div>
-    <div class="hint">Run <code>control-plane/server.py</code> and open this panel from it. Then sign in with <b>IAM Identity Center (SSO)</b>
-    right here in the browser — you approve on AWS's own page. For security this tool <b>never</b> asks you to type an access key.</div>
+  if(MODE!=="live"){openModal(`<h2>☁ Sign in to AWS</h2><div class="sub">AWS sign-in runs through the app's control-plane.</div>
+    <div class="hint">Launch the <b>Anas Infra Monitor</b> app (the downloaded executable) — or run <code>control-plane/app.py</code> — and open this panel from it.
+    Then it's a <b>graphical sign-in</b>: click <b>Sign in with AWS</b>, approve on AWS's own page, done. No terminal, no scripts, and for security it <b>never</b> asks you to type an access key.</div>
     <div class="foot"><button class="btn" onclick="closeModal()">Close</button></div>`);return;}
   let profiles=[];try{profiles=(await(await fetch("/api/aws/profiles")).json()).profiles||[];}catch{}
   const ident=await(await fetch("/api/aws/identity"+awsQuery())).json().catch(()=>({connected:false}));
-  openModal(`<h2>☁ AWS connection</h2>
-    <div class="sub">Sign in from the browser via SSO — or use a configured profile. No access keys are entered here.</div>
-    <div class="dash-sec"><h4>Browser sign-in (IAM Identity Center / SSO)</h4>
+  const cfg=await(await fetch("/api/aws/sso-config")).json().catch(()=>({}));
+  const saved=cfg&&cfg.start_url;
+  openModal(`<h2>☁ Sign in to AWS</h2>
+    <div class="sub">A full graphical sign-in — no terminal, no scripts, no access keys. You approve on AWS's own page and temporary credentials come back automatically.</div>
+    <div class="dash-sec" style="border-color:var(--accent)"><h4>Sign in with AWS (IAM Identity Center / SSO)</h4>
       <div class="dash-grid">
-        <div><label>SSO start URL</label><input id="ssoUrl" placeholder="https://your-org.awsapps.com/start"></div>
-        <div><label>SSO region</label><input id="ssoRegion" value="us-east-1"></div>
-        <div><label>Account ID (optional)</label><input id="ssoAccount" placeholder="auto: first account"></div>
-        <div><label>Role (optional)</label><input id="ssoRole" placeholder="auto: first role"></div>
+        <div><label>SSO start URL</label><input id="ssoUrl" placeholder="https://your-org.awsapps.com/start" value="${esc(cfg.start_url||"")}"></div>
+        <div><label>SSO region</label><input id="ssoRegion" value="${esc(cfg.sso_region||"us-east-1")}"></div>
+        <div><label>Account ID (optional)</label><input id="ssoAccount" placeholder="auto: first account" value="${esc(cfg.account_id||"")}"></div>
+        <div><label>Role (optional)</label><input id="ssoRole" placeholder="auto: first role" value="${esc(cfg.role_name||"")}"></div>
       </div>
-      <div class="hint" id="ssoStatus" style="margin-top:8px"></div>
-      <button class="btn btn-ok" style="margin-top:8px" onclick="awsSsoStart()">🔐 Sign in with AWS (browser)</button>
+      <div class="hint" id="ssoStatus" style="margin-top:8px">${saved?"Saved from last time — just click to sign in.":"Enter your organisation's SSO start URL once; it's remembered after."}</div>
+      <button class="btn btn-primary" style="margin-top:8px" onclick="awsSsoStart()">🔐 ${saved?"Sign in to AWS":"Sign in with AWS (browser)"}</button>
+      <div class="hint" style="margin-top:8px;font-size:10.5px">No IAM Identity Center yet? An AWS admin enables it once in the AWS console (free) and shares the start URL. We never ask you to type or store an access key.</div>
     </div>
     <div class="dash-sec"><h4>Or use a configured profile</h4>
       <label>Profile</label><select id="awsProfSel">${["(default)",...profiles].map(p=>`<option ${awsProfile===p?"selected":""}>${p}</option>`).join("")}</select>
       <label>Region</label><input id="awsRegSel" value="${awsRegion||$("region").value}">
       <button class="btn" style="margin-top:8px" onclick="awsUseProfile()">Use profile</button></div>
     <div class="dash-sec"><h4>Identity</h4><div class="hint" id="awsIdent">${ident.connected?`✓ account <b>${ident.account}</b><br>${esc(ident.arn||"")}`:`not connected — ${esc(ident.reason||"")}`}</div>
+      ${ident.connected?`<button class="btn" style="margin-top:8px" onclick="awsLogout()">Sign out</button>`:""}
       <button class="btn" style="margin-top:8px" onclick="awsDiscover()">Reflect account resources (read-only)</button></div>
     <div class="foot"><button class="btn" onclick="closeModal()">Close</button></div>`);
 }
+async function awsLogout(){await fetch("/api/aws/logout",{method:"POST"}).catch(()=>{});awsProfile=null;$("awsChip").classList.remove("good");$("awsText").textContent="not connected";log("AWS signed out.","warn");openAws();}
 let _ssoTimer=null;
 async function awsSsoStart(){
   const body={start_url:$("ssoUrl").value.trim(),sso_region:$("ssoRegion").value.trim()||"us-east-1",

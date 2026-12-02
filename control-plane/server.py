@@ -79,8 +79,25 @@ def _db_init() -> None:
             CREATE TABLE IF NOT EXISTS integrations(
               id TEXT PRIMARY KEY, name TEXT, cat TEXT, icon TEXT, color TEXT,
               fields TEXT, link TEXT, verified INTEGER, source TEXT, created REAL);
+            CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
             """
         )
+
+
+def _setting_get(key: str, default=None):
+    with _db() as c:
+        r = c.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    if not r:
+        return default
+    try:
+        return json.loads(r["value"])
+    except Exception:
+        return r["value"]
+
+
+def _setting_set(key: str, value) -> None:
+    with _db() as c:
+        c.execute("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)", (key, json.dumps(value)))
 
 
 _db_init()
@@ -624,6 +641,9 @@ def aws_login_start(body: SsoStart):
             "account_id": body.account_id, "role_name": body.role_name,
             "interval": dev.get("interval", 5),
         })
+        # Remember the SSO settings so next sign-in is one click (no secrets stored).
+        _setting_set("sso", {"start_url": body.start_url, "sso_region": body.sso_region,
+                             "account_id": body.account_id, "role_name": body.role_name})
         return {"ok": True, "verification_uri": dev["verificationUriComplete"],
                 "user_code": dev["userCode"], "interval": dev.get("interval", 5),
                 "expires_in": dev.get("expiresIn")}
@@ -668,6 +688,12 @@ def aws_login_poll():
         return {"status": "connected", "account": account_id, "role": role}
     except Exception as e:
         return {"status": "error", "reason": str(e)}
+
+
+@app.get("/api/aws/sso-config")
+def aws_sso_config():
+    """Saved SSO settings so the GUI can prefill the sign-in (no secrets here)."""
+    return _setting_get("sso", {}) or {}
 
 
 @app.post("/api/aws/logout")
