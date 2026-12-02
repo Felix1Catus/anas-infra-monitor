@@ -1,0 +1,34 @@
+# ---- Secrets & runtime state (NEVER commit) --------------------------------
+# Simulation credentials are held in memory only, but guard against any dumps:
+control-plane/sim_links.json      # runtime direct-link cache
+control-plane/design.json         # scratch design
+control-plane/designs/            # per-project folders created at runtime
+*.env
+.env
+.env.*
+*.pem
+*.key
+
+# ---- Terraform -------------------------------------------------------------
+infra/.terraform/
+infra/.terraform.lock.hcl
+**/*.tfstate
+**/*.tfstate.*
+**/*.tfvars            # real var files may hold IPs / keys
+**/*.tfvars.json
+!infra/terraform.tfvars.example
+crash.log
+crash.*.log
+
+# ---- Python ----------------------------------------------------------------
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+
+# ---- OS / editor -----------------------------------------------------------
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

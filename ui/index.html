@@ -1,0 +1,964 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Anas Infra Monitor</title>
+<style>
+  :root{
+    --bg:#0d1518; --panel:#132025; --panel-2:#0f1a1e; --line:#22343b;
+    --text:#e7f0ef; --mute:#8aa0a2; --accent:#15b8a6; --accent-dim:#0b7a75;
+    --ok:#2dd4a7; --warn:#e0a83d; --bad:#ef6a6a; --idle:#5b6b70;
+    --node:#16262c; --node-sel:#1d3a3e;
+  }
+  :root:not([data-theme="dark"]){
+    --bg:#eef4f3; --panel:#fff; --panel-2:#f4f8f7; --line:#d7e3e1;
+    --text:#14323b; --mute:#5b6b70; --accent:#0b7a75; --node:#fff; --node-sel:#e6f4f1;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+  header{display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg,var(--panel),var(--panel-2));flex:0 0 auto;flex-wrap:wrap}
+  .logo{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;font-weight:700;color:#04221f;
+    background:radial-gradient(circle at 30% 25%,var(--accent),var(--accent-dim))}
+  header h1{font-size:13px;margin:0;font-weight:650;white-space:nowrap}
+  .tabs{display:flex;gap:4px;margin-left:6px}
+  .tab{padding:5px 12px;border-radius:8px;cursor:pointer;color:var(--mute);font-weight:600;font-size:12px}
+  .tab.active{background:var(--panel-2);color:var(--text);border:1px solid var(--line)}
+  .spacer{flex:1}
+  .chip{font-size:11px;padding:4px 9px;border-radius:999px;border:1px solid var(--line);color:var(--mute);
+    cursor:pointer;display:flex;align-items:center;gap:6px;white-space:nowrap}
+  .chip.good{color:var(--ok);border-color:var(--ok)} .chip b{color:var(--text);font-weight:600}
+  .badge-mode{font-size:11px;color:var(--warn);border:1px dashed var(--warn);padding:3px 9px;border-radius:999px;white-space:nowrap}
+  .btn{font:inherit;border:none;border-radius:8px;cursor:pointer;padding:6px 11px;font-weight:600;
+    transition:filter .15s,opacity .15s;background:var(--panel-2);color:var(--text);border:1px solid var(--line)}
+  .btn:hover{filter:brightness(1.1)} .btn:disabled{opacity:.4;cursor:not-allowed}
+  .btn-primary{background:var(--accent);color:#04221f;border:none}
+  .btn-sm{padding:5px 9px;font-size:12px}
+  .btn-warn{background:color-mix(in srgb,var(--warn) 20%,transparent);color:var(--warn);border:1px solid var(--warn)}
+  .btn-bad{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad);border:1px solid var(--bad)}
+  .btn-ok{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok);border:1px solid var(--ok)}
+
+  main{flex:1;min-height:0;display:flex;padding-bottom:150px}
+  .view{flex:1;min-height:0;display:none} .view.active{display:flex}
+
+  .palette{width:166px;flex:0 0 auto;border-right:1px solid var(--line);background:var(--panel);padding:8px;overflow-y:auto}
+  .pcat{font-size:10px;letter-spacing:.7px;text-transform:uppercase;color:var(--accent);margin:12px 2px 6px;font-weight:700}
+  .pcat:first-child{margin-top:2px}
+  .pal-item{display:flex;align-items:center;gap:7px;padding:6px 7px;margin-bottom:4px;border-radius:8px;
+    background:var(--panel-2);border:1px solid var(--line);cursor:grab;font-size:11.5px;font-weight:600}
+  .pal-ic{width:20px;height:20px;border-radius:6px;display:grid;place-items:center;font-size:12px;flex:0 0 auto}
+
+  .canvas-wrap{flex:1;min-width:0;display:flex;flex-direction:column}
+  .toolbar{display:flex;align-items:center;gap:7px;padding:7px 10px;border-bottom:1px solid var(--line);background:var(--panel-2);flex-wrap:wrap}
+  .toolbar .lbl{font-size:11px;color:var(--mute)}
+  .toolbar select{background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:7px;padding:5px 7px;font:inherit}
+  .zoombox{display:flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:7px;padding:2px}
+  .zoombox button{background:none;border:none;color:var(--text);cursor:pointer;font-size:14px;padding:2px 8px;border-radius:5px}
+  .zoombox button:hover{background:var(--panel)}
+  .zoombox .zval{font-size:11px;color:var(--mute);min-width:38px;text-align:center}
+  .canvas-scroll{flex:1;overflow:auto;position:relative;background:var(--bg);cursor:grab}
+  .canvas-scroll.panning{cursor:grabbing}
+  #canvas{position:relative;width:3000px;height:2000px;transform-origin:0 0;
+    background-image:radial-gradient(var(--line) 1px,transparent 1px);background-size:22px 22px}
+  #edges{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+  .node{position:absolute;width:164px;background:var(--node);border:1.5px solid var(--line);border-radius:11px;
+    padding:9px 10px;cursor:grab;user-select:none;box-shadow:0 3px 10px rgba(0,0,0,.25)}
+  .node.sel{border-color:var(--accent);background:var(--node-sel)}
+  .node .nhead{display:flex;align-items:center;gap:7px;font-weight:650;font-size:12px}
+  .node .nic{width:20px;height:20px;border-radius:6px;display:grid;place-items:center;font-size:12px;flex:0 0 auto}
+  .node .nmeta{color:var(--mute);font-size:10.5px;margin-top:5px;font-family:ui-monospace,monospace;word-break:break-all}
+  .node .tag{position:absolute;top:-8px;right:8px;font-size:9px;padding:1px 6px;border-radius:999px;background:var(--panel);border:1px solid var(--line);color:var(--mute)}
+  .node .dash-btn{position:absolute;bottom:6px;right:7px;font-size:10px;color:var(--accent);cursor:pointer;opacity:.85}
+  .node .dash-btn:hover{opacity:1;text-decoration:underline}
+  .port{position:absolute;right:-7px;top:50%;transform:translateY(-50%);width:14px;height:14px;border-radius:50%;background:var(--accent);border:2px solid var(--bg);cursor:crosshair}
+  .port.in{left:-7px;right:auto;background:var(--mute)}
+  path.edge{fill:none;stroke:var(--accent);stroke-width:2.5;pointer-events:none}
+  path.edge.invalid{stroke:var(--bad);stroke-dasharray:5 4}
+  path.hit{fill:none;stroke:transparent;stroke-width:14;pointer-events:stroke;cursor:pointer}
+  path.edge.sel{stroke:#fff}
+
+  .inspector{width:250px;flex:0 0 auto;border-left:1px solid var(--line);background:var(--panel);padding:11px;overflow-y:auto}
+  .inspector h3{font-size:10px;letter-spacing:.8px;text-transform:uppercase;color:var(--mute);margin:2px 0 8px}
+  .inspector label,.modal label{display:block;font-size:11px;color:var(--mute);margin:9px 0 4px}
+  .inspector input,.inspector select,.modal input,.modal select{width:100%;background:var(--panel-2);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:7px 8px;font:inherit}
+  .hint{font-size:11px;color:var(--mute);line-height:1.5}
+  .kpill{display:inline-block;font-size:10px;padding:2px 7px;border-radius:999px;border:1px solid var(--line);color:var(--mute);margin:2px 3px 0 0}
+
+  .mon{flex:1;overflow-y:auto;padding:18px;max-width:1120px;margin:0 auto;width:100%}
+  .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}
+  @media(max-width:760px){.tiles{grid-template-columns:repeat(2,1fr)}}
+  .tile{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .tile .k{font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.6px}
+  .tile .v{font-size:24px;font-weight:700;margin-top:6px} .tile .v.accent{color:var(--accent)}
+  .live{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:14px;margin-bottom:14px}
+  .live-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+  .live-head b{font-size:13px}
+  .alert{background:color-mix(in srgb,var(--bad) 16%,transparent);border:1px solid var(--bad);color:var(--bad);
+    border-radius:9px;padding:8px 11px;margin-bottom:10px;font-weight:600;font-size:12px;display:flex;align-items:center;gap:8px}
+  .alert.hidden{display:none}
+  #flow{width:100%;height:92px;display:block}
+  .stage-box{fill:var(--panel-2);stroke:var(--line)}
+  .flow-line{stroke:var(--accent);stroke-width:3;fill:none;stroke-dasharray:6 8;stroke-linecap:round;animation:flow 1s linear infinite}
+  .flow-line.warnl{stroke:var(--warn)} .flow-line.badl{stroke:var(--bad)} .flow-line.off{animation:none;stroke:var(--idle);stroke-dasharray:2 6}
+  @keyframes flow{to{stroke-dashoffset:-28}}
+  #liveChart{width:100%;height:120px;display:block;margin-top:8px;background:#060e0c;border:1px solid var(--line);border-radius:9px}
+  .assetstrip{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .apill{display:flex;align-items:center;gap:6px;font-size:11px;padding:4px 9px;border-radius:999px;border:1px solid var(--line)}
+  .dot{width:8px;height:8px;border-radius:50%}
+  .dot.running{background:var(--ok)} .dot.stopped{background:var(--idle)} .dot.pending{background:var(--warn)}
+  .dot.error{background:var(--bad);box-shadow:0 0 0 0 var(--bad);animation:ping 1s infinite}
+  @keyframes ping{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--bad) 60%,transparent)}100%{box-shadow:0 0 0 7px transparent}}
+  .res-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+  @media(max-width:620px){.res-grid{grid-template-columns:1fr}}
+  .res{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:13px}
+  .res.err{border-color:var(--bad);box-shadow:0 0 0 1px var(--bad) inset}
+  .res .top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .res .name{font-weight:650} .res .meta{color:var(--mute);font-size:11px;margin:4px 0 10px;font-family:ui-monospace,monospace}
+  .res .actions{display:flex;flex-wrap:wrap;gap:6px}
+  .badge{font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+  .badge::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+  .s-running,.s-pushed{color:var(--ok);background:color-mix(in srgb,var(--ok) 15%,transparent)}
+  .s-stopped,.s-draft{color:var(--idle);background:color-mix(in srgb,var(--idle) 22%,transparent)}
+  .s-pending,.s-monitoring{color:var(--warn);background:color-mix(in srgb,var(--warn) 15%,transparent)}
+  .s-pending{animation:pulse 1s infinite} .s-error{color:var(--bad);background:color-mix(in srgb,var(--bad) 15%,transparent)}
+  .s-absent{color:var(--mute);background:transparent;border:1px dashed var(--line)}
+  @keyframes pulse{50%{opacity:.45}}
+
+  .proj{flex:1;overflow-y:auto;padding:20px;max-width:1080px;margin:0 auto;width:100%}
+  .proj-head{display:flex;align-items:center;gap:10px;margin-bottom:16px}
+  .proj-head h2{margin:0;font-size:18px}
+  .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
+  .pcard{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:15px;cursor:pointer}
+  .pcard:hover{border-color:var(--accent)} .pcard.cur{box-shadow:0 0 0 1px var(--accent) inset;border-color:var(--accent)}
+  .pcard .pn{font-weight:700;font-size:15px} .pcard .pfolder{font-size:11px;color:var(--mute);font-family:ui-monospace,monospace;margin:4px 0 10px}
+  .pcard .pacts{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+
+  .overlay{position:fixed;inset:0;background:rgba(2,8,7,.6);display:none;align-items:center;justify-content:center;z-index:40;padding:16px}
+  .overlay.show{display:flex}
+  .modal{background:var(--panel);border:1px solid var(--line);border-radius:16px;width:min(640px,96vw);max-height:88vh;overflow-y:auto;padding:18px}
+  .modal h2{margin:0 0 4px;font-size:16px;display:flex;align-items:center;gap:9px}
+  .modal .sub{color:var(--mute);font-size:12px;margin-bottom:10px}
+  .dash-sec{border:1px solid var(--line);border-radius:11px;padding:12px;margin-top:12px;background:var(--panel-2)}
+  .dash-sec h4{margin:0 0 2px;font-size:12px;color:var(--accent);text-transform:uppercase;letter-spacing:.6px}
+  .dash-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  @media(max-width:520px){.dash-grid{grid-template-columns:1fr}}
+  .modal .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px;flex-wrap:wrap}
+  .testout{font-size:12px;margin-top:10px;padding:10px;border-radius:9px;background:var(--panel-2);border:1px solid var(--line);display:none}
+  .testout.show{display:block}
+
+  /* Simulation */
+  .sim{flex:1;overflow-y:auto;padding:18px;max-width:1120px;margin:0 auto;width:100%}
+  .sim-head{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+  .sim-head h2{margin:0;font-size:18px}
+  .sim-sum{display:flex;gap:10px;margin:0 0 14px;flex-wrap:wrap}
+  .sim-stat{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:10px 14px;min-width:120px}
+  .sim-stat .k{font-size:10px;color:var(--mute);text-transform:uppercase;letter-spacing:.6px}
+  .sim-stat .v{font-size:20px;font-weight:700;margin-top:3px}
+  .sec{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:14px;margin-bottom:14px}
+  .sec h3{margin:0 0 4px;font-size:12px;letter-spacing:.6px;text-transform:uppercase;color:var(--accent)}
+  .sec .note{font-size:11.5px;color:var(--mute);margin-bottom:10px}
+  .credcard{border:1px solid var(--line);border-radius:11px;padding:12px;margin-top:10px;background:var(--panel-2)}
+  .credcard.ok{border-color:var(--ok)} .credcard.fail{border-color:var(--bad)} .credcard.missing{border-color:var(--warn)}
+  .credcard .ch{display:flex;align-items:center;gap:8px;font-weight:650;font-size:13px;margin-bottom:8px}
+  .credcard .ch .nic{width:20px;height:20px;border-radius:6px;display:grid;place-items:center;font-size:12px}
+  .credgrid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+  @media(max-width:560px){.credgrid{grid-template-columns:1fr}}
+  .credgrid label{display:block;font-size:11px;color:var(--mute);margin:0 0 3px}
+  .credgrid input{width:100%;background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:7px 8px;font:inherit}
+  .cred-foot{display:flex;align-items:center;gap:8px;margin-top:9px;flex-wrap:wrap}
+  .reslist{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+  .resrow{display:flex;align-items:center;gap:10px;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);flex-wrap:wrap}
+  .resrow .nm{font-weight:600} .resrow .rs{font-size:11.5px;color:var(--mute)}
+  .dlink{font-size:11.5px;font-weight:650;color:#04221f;background:var(--accent);border:none;border-radius:999px;padding:4px 11px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:5px}
+  .dlink:hover{filter:brightness(1.08)}
+  .st{font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;display:inline-flex;align-items:center;gap:6px}
+  .st::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+  .st.ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 15%,transparent)}
+  .st.fail{color:var(--bad);background:color-mix(in srgb,var(--bad) 15%,transparent)}
+  .st.missing{color:var(--warn);background:color-mix(in srgb,var(--warn) 15%,transparent)}
+  .st.skipped{color:var(--mute);background:color-mix(in srgb,var(--idle) 20%,transparent)}
+  .linkspanel{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+  .linkchip{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--accent);border-radius:999px;padding:5px 11px;font-size:11.5px;font-weight:600;color:var(--text);text-decoration:none;background:color-mix(in srgb,var(--accent) 10%,transparent)}
+  .linkchip:hover{background:color-mix(in srgb,var(--accent) 20%,transparent)}
+  .console{position:fixed;bottom:0;left:0;right:0;height:150px;background:#060e0c;border-top:1px solid var(--line);
+    overflow-y:auto;padding:8px 14px;font:11.5px/1.55 ui-monospace,Menlo,Consolas,monospace;color:#bfe9dd;z-index:20}
+  .console.hidden{display:none}
+  .console .t{color:var(--mute)} .console .ok{color:var(--ok)} .console .warn{color:var(--warn)} .console .err{color:var(--bad)}
+  .conbar{position:fixed;bottom:150px;right:14px;z-index:21} .conbar.closed{bottom:8px}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">⬡</div>
+  <h1>Anas Infra Monitor</h1>
+  <div class="tabs">
+    <div class="tab active" data-view="design" onclick="switchView('design')">◧ Design</div>
+    <div class="tab" data-view="simulation" onclick="switchView('simulation')">🧪 Simulation</div>
+    <div class="tab" data-view="projects" onclick="switchView('projects')">🗂 Projects</div>
+    <div class="tab" data-view="monitor" onclick="switchView('monitor')">📊 Monitor</div>
+  </div>
+  <div class="spacer"></div>
+  <span class="chip" id="projChip" onclick="switchView('projects')">🗂 <b id="curProjName">unsaved</b></span>
+  <span class="chip" id="awsChip" onclick="openAws()">☁ AWS: <b id="awsText">not connected</b></span>
+  <span class="badge-mode" id="modeBadge">PROTOTYPE · simulated</span>
+  <button class="btn btn-sm" onclick="toggleTheme()">◑</button>
+</header>
+
+<main>
+  <!-- DESIGN -->
+  <section class="view active" id="view-design">
+    <aside class="palette" id="palette"></aside>
+    <div class="canvas-wrap">
+      <div class="toolbar">
+        <span class="lbl">Region</span>
+        <select id="region" onchange="markDirty()"><option>us-east-1</option><option>us-west-2</option><option>eu-west-1</option><option>eu-central-1</option></select>
+        <div class="zoombox"><button onclick="zoomBy(-0.1)">−</button><span class="zval" id="zval">100%</span><button onclick="zoomBy(0.1)">＋</button><button onclick="zoomReset()" title="reset">⟳</button></div>
+        <button class="btn btn-sm" onclick="validateDesign(true)">✓ Validate</button>
+        <button class="btn btn-sm btn-ok" onclick="testConnection()">⇄ Test connection</button>
+        <button class="btn btn-sm" onclick="saveCurrent()">💾 Save</button>
+        <button class="btn btn-sm btn-bad" onclick="clearCanvas()">🗑 Clear</button>
+        <span class="spacer" style="flex:1"></span>
+        <span class="lbl" id="dirtyFlag"></span>
+        <button class="btn btn-sm btn-primary" onclick="pushImplement()">⬆ Push &amp; Implement</button>
+      </div>
+      <div class="canvas-scroll" id="canvasScroll">
+        <div id="canvas"><svg id="edges"><g id="edgeLayer"></g><path id="tmpEdge" class="edge" style="display:none"></path></svg></div>
+      </div>
+    </div>
+    <aside class="inspector" id="inspector">
+      <h3>Inspector</h3>
+      <div id="inspBody" class="hint">Drag an item onto the canvas. Drag a node's right <b style="color:var(--accent)">●</b> port
+        onto another node to connect. Click <b>⊞ Dashboard</b> for the full variable set. Scroll to pan,
+        drag empty space to pan, Ctrl/⌘+scroll to zoom.</div>
+    </aside>
+  </section>
+
+  <!-- SIMULATION -->
+  <section class="view" id="view-simulation">
+    <div class="sim">
+      <div class="sim-head">
+        <h2>🧪 Simulation</h2>
+        <span class="hint">dry-run the design, authenticate every item, and surface failure points before you push to build</span>
+        <span class="spacer" style="flex:1"></span>
+        <button class="btn btn-sm" onclick="switchView('design')">← Back to design</button>
+        <button class="btn btn-sm btn-primary" id="runSimBtn" onclick="runSimulation()">▶ Run simulation</button>
+      </div>
+      <div class="sim-sum" id="simSummary"></div>
+      <div id="simBody"></div>
+    </div>
+  </section>
+
+  <!-- PROJECTS -->
+  <section class="view" id="view-projects">
+    <div class="proj">
+      <div class="proj-head">
+        <h2>🗂 Projects</h2>
+        <span class="hint">each design is its own named folder — draft, pushed, or monitoring</span>
+        <span class="spacer" style="flex:1"></span>
+        <button class="btn btn-sm btn-primary" onclick="newProject()">＋ New project</button>
+      </div>
+      <div class="pgrid" id="pgrid"></div>
+    </div>
+  </section>
+
+  <!-- MONITOR -->
+  <section class="view" id="view-monitor">
+    <div class="mon">
+      <div class="tiles">
+        <div class="tile"><div class="k">Resources</div><div class="v" id="tResources">0</div></div>
+        <div class="tile"><div class="k">Running</div><div class="v accent" id="tRunning">0</div></div>
+        <div class="tile"><div class="k">Req / s</div><div class="v" id="tRps">0</div></div>
+        <div class="tile"><div class="k">Est. cost / mo</div><div class="v" id="tCost">$0</div></div>
+      </div>
+
+      <div class="live">
+        <div class="live-head">
+          <b>Live monitoring</b>
+          <span class="badge s-absent" id="liveStatus">stopped</span>
+          <span class="spacer" style="flex:1"></span>
+          <button class="btn btn-sm" id="incidentBtn" onclick="simIncident()">⚠ Simulate incident</button>
+          <button class="btn btn-sm btn-ok" id="monToggle" onclick="toggleMonitoring()">▶ Start monitoring</button>
+        </div>
+        <div class="alert hidden" id="alertBanner"></div>
+        <svg id="flow" viewBox="0 0 900 92" preserveAspectRatio="xMidYMid meet"></svg>
+        <canvas id="liveChart" width="900" height="120"></canvas>
+        <div class="assetstrip" id="assetStrip"></div>
+      </div>
+
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
+        <button class="btn btn-sm" onclick="refresh()">↻ Refresh state</button>
+        <button class="btn btn-sm btn-bad" id="destroyBtn" onclick="destroyAll()">⌫ terraform destroy</button>
+        <span class="spacer" style="flex:1"></span>
+        <span class="badge s-absent" id="stackState">not deployed</span>
+      </div>
+      <div class="sec" id="monLinksSec" style="display:none">
+        <h3>🔗 Direct links</h3>
+        <div class="note">Boards for each authenticated tool in this stack — persisted from the last successful simulation.</div>
+        <div class="linkspanel" id="monLinks"></div>
+      </div>
+
+      <div class="res-grid" id="resGrid"></div>
+    </div>
+  </section>
+</main>
+
+<div class="overlay" id="overlay" onclick="if(event.target===this)closeModal()"><div class="modal" id="modalBody"></div></div>
+<div class="conbar" id="conbar"><button class="btn btn-sm" onclick="toggleConsole()">⌄ Console</button></div>
+<div class="console" id="console"></div>
+
+<script>
+// ===========================================================================
+// Component catalogue. `fields` = quick inspector set, `dash` = the full set of
+// configurable variables for that component (what Push would translate to IaC).
+// ===========================================================================
+const CATS=["Network","Edge & Security","Compute","Containers & Orchestration","CI/CD","Observability","Production"];
+const S=(label,opts)=>({label,t:"select",opts});           // helper
+const T=(label,t="text")=>({label,t});
+const F=(k,o)=>Object.assign({k},o);
+const NODE_DEFS={
+ vpc:{cat:"Network",label:"VPC",ic:"🌐",color:"#3b82f6",tag:"network",props:{cidr:"10.42.0.0/16",dns_hostnames:"enabled"},
+   fields:[F("cidr",T("CIDR block"))],
+   dash:[["Networking",[F("cidr",T("CIDR block")),F("secondary_cidr",T("Secondary CIDR")),F("dns_hostnames",S("DNS hostnames",["enabled","disabled"])),F("dns_support",S("DNS support",["enabled","disabled"])),F("tenancy",S("Instance tenancy",["default","dedicated"]))]],
+     ["NAT & logs",[F("nat_gateway",S("NAT gateway",["none","single","per-az"])),F("flow_logs",S("VPC flow logs",["off","cloudwatch","s3"]))]]]},
+ subnet:{cat:"Network",label:"Public subnet",ic:"🧩",color:"#6366f1",tag:"network",props:{cidr:"10.42.1.0/24",public:"true"},
+   fields:[F("cidr",T("CIDR")),F("public",S("Public",["true","false"]))],
+   dash:[["Subnet",[F("cidr",T("IPv4 CIDR")),F("ipv6_cidr",T("IPv6 CIDR")),F("az",S("Availability zone",["auto","a","b","c","d"])),F("public",S("Auto-assign public IP",["true","false"])),F("route_table",S("Route table",["public","private"]))]]]},
+ igw:{cat:"Network",label:"Internet gateway",ic:"🚪",color:"#8b5cf6",tag:"network",props:{},fields:[],
+   dash:[["Gateway",[F("attach_vpc",S("Attach to VPC",["yes","no"])),F("note",T("Note"))]]]},
+ cloudfront:{cat:"Edge & Security",label:"CloudFront CDN",ic:"🛰",color:"#60a5fa",tag:"edge",props:{price_class:"PriceClass_100",viewer_protocol:"redirect-to-https"},
+   fields:[F("price_class",S("Price class",["PriceClass_100","PriceClass_200","PriceClass_All"]))],
+   dash:[["Distribution",[F("price_class",S("Price class",["PriceClass_100","PriceClass_200","PriceClass_All"])),F("http_version",S("HTTP version",["http2","http2and3"])),F("ipv6",S("IPv6",["on","off"])),F("compress",S("Compression",["on","off"])),F("default_root_object",T("Default root object")),F("aliases",T("Alternate domains (CNAMEs)"))]],
+     ["Origin",[F("origin_domain",T("Origin domain (ALB/app)")),F("origin_protocol",S("Origin protocol",["https-only","http-only","match-viewer"])),F("origin_path",T("Origin path")),F("cache_policy",S("Cache policy",["CachingOptimized","CachingDisabled","Managed-AllViewer"]))]],
+     ["Viewer & security",[F("viewer_protocol",S("Viewer protocol",["redirect-to-https","https-only","allow-all"])),F("min_tls",S("Min TLS",["TLSv1.2_2021","TLSv1.2_2019"])),F("acm_cert_arn",T("ACM cert ARN (custom domain)")),F("geo",S("Geo restriction",["none","whitelist","blacklist"])),F("waf_acl_arn",T("CLOUDFRONT WAF ACL ARN")),F("logging",S("Access logs",["off","s3"]))]]]},
+ waf:{cat:"Edge & Security",label:"WAF",ic:"🧱",color:"#f87171",tag:"security",props:{scope:"REGIONAL",default_action:"allow",rate_limit:"2000"},
+   fields:[F("default_action",S("Default action",["allow","block"])),F("rate_limit",T("Rate limit / 5min","number"))],
+   dash:[["Web ACL",[F("scope",S("Scope",["REGIONAL","CLOUDFRONT"])),F("default_action",S("Default action",["allow","block"]))]],
+     ["AWS managed rule groups",[F("common",S("Common rule set",["on","off"])),F("sqli",S("SQLi",["on","off"])),F("known_bad",S("Known bad inputs",["on","off"])),F("ip_rep",S("IP reputation",["on","off"])),F("linux",S("Linux",["on","off"])),F("php",S("PHP",["on","off"]))]],
+     ["Rate limiting & logging",[F("rate_limit",T("Requests / 5min / IP","number")),F("rate_key",S("Aggregate key",["IP","FORWARDED_IP"])),F("logging",S("Logging",["off","cloudwatch","s3","firehose"]))]]]},
+ lb:{cat:"Edge & Security",label:"Load balancer",ic:"⚖",color:"#fbbf24",tag:"ALB/NLB",props:{type:"application",scheme:"internet-facing",listener_port:"443",protocol:"HTTPS"},
+   fields:[F("type",S("Type",["application","network"])),F("scheme",S("Scheme",["internet-facing","internal"]))],
+   dash:[["Load balancer",[F("type",S("Type",["application","network"])),F("scheme",S("Scheme",["internet-facing","internal"])),F("ip_type",S("IP address type",["ipv4","dualstack"])),F("idle_timeout",T("Idle timeout (s)","number")),F("deletion_protection",S("Deletion protection",["off","on"])),F("access_logs",S("Access logs",["off","s3"]))]],
+     ["Listener",[F("listener_port",T("Listener port","number")),F("protocol",S("Protocol",["HTTPS","HTTP","TCP","TLS"])),F("ssl_policy",S("SSL policy",["ELBSecurityPolicy-TLS13-1-2-2021-06","ELBSecurityPolicy-2016-08"])),F("certificate_arn",T("ACM certificate ARN"))]],
+     ["Target group & health",[F("target_port",T("Target port","number")),F("target_type",S("Target type",["instance","ip","lambda"])),F("algorithm",S("Algorithm",["round_robin","least_outstanding_requests"])),F("stickiness",S("Stickiness",["off","on"])),F("health_path",T("Health check path")),F("health_interval",T("Interval (s)","number")),F("healthy_threshold",T("Healthy threshold","number")),F("unhealthy_threshold",T("Unhealthy threshold","number")),F("matcher",T("Success codes"))]]]},
+ sg:{cat:"Edge & Security",label:"Security group",ic:"🛡",color:"#a855f7",tag:"security",props:{ingress_cidr:"203.0.113.4/32"},
+   fields:[F("ingress_cidr",T("Allowed CIDR (22, 8069)"))],
+   dash:[["Ingress",[F("ingress_cidr",T("Allowed CIDR")),F("ssh",S("SSH 22",["yes","no"])),F("odoo",S("App 8069",["yes","no"])),F("http",S("HTTP 80",["yes","no"])),F("https",S("HTTPS 443",["yes","no"]))]],
+     ["Egress",[F("egress",S("Egress",["all","restricted"])),F("description",T("Description"))]]]},
+ app:{cat:"Compute",label:"App box",ic:"🖥",color:"#15b8a6",tag:"ec2 · always-on",props:{instance_type:"t3.large",root_volume_gb:"40"},
+   fields:[F("instance_type",S("Instance type",["t3.large","t3.xlarge","m6i.large","m6i.xlarge"])),F("root_volume_gb",T("Root disk (GiB)","number"))],
+   dash:[["Instance",[F("instance_type",S("Instance type",["t3.large","t3.xlarge","m6i.large","m6i.xlarge"])),F("ami",S("AMI",["ubuntu-24.04","ubuntu-22.04","amazon-linux-2023"])),F("key_name",T("SSH key name")),F("associate_public_ip",S("Public IP",["true","false"])),F("iam_profile",T("IAM instance profile")),F("detailed_monitoring",S("Detailed monitoring",["off","on"])),F("ebs_optimized",S("EBS optimized",["on","off"]))]],
+     ["Storage",[F("root_volume_gb",T("Root disk (GiB)","number")),F("root_volume_type",S("Root volume type",["gp3","gp2","io2"]))]],
+     ["Bootstrap / services",[F("user_data",T("user_data / bootstrap script")),F("odoo",S("Odoo 18",["on","off"])),F("postgres",S("Postgres 16",["on","off"]))]]]},
+ gpu:{cat:"Compute",label:"GPU box",ic:"⚡",color:"#e0a83d",tag:"ec2 · start/stop",props:{instance_type:"g5.xlarge",desired_state:"stopped",hours_day:"8"},
+   fields:[F("instance_type",S("GPU type",["g5.xlarge","g6.xlarge","g5.2xlarge","g6.2xlarge"])),F("desired_state",S("Power state",["stopped","running"])),F("hours_day",T("Hours / day (cost)","number"))],
+   dash:[["GPU instance",[F("instance_type",S("Type",["g5.xlarge","g6.xlarge","g5.2xlarge","g6.2xlarge"])),F("desired_state",S("Power state",["stopped","running"])),F("hours_day",T("Hours / day","number")),F("ami",S("AMI",["deep-learning-ubuntu-22.04","ubuntu-24.04"])),F("root_volume_gb",T("Root disk (GiB)","number"))]],
+     ["Purchasing",[F("spot",S("Spot",["off","on"])),F("spot_max_price",T("Spot max price ($/hr)")),F("iam_profile",T("IAM instance profile"))]],
+     ["Workload",[F("job",S("Purpose",["benchmark","fine-tune","inference"])),F("serving",S("Serving engine",["vllm","tensorrt-llm","ollama"])),F("cuda",S("CUDA",["12.4","12.2"]))]]]},
+ ebs:{cat:"Compute",label:"Data volume",ic:"💽",color:"#2dd4a7",tag:"gp3",props:{size_gb:"100",type:"gp3"},
+   fields:[F("size_gb",T("Size (GiB)","number")),F("type",S("Volume type",["gp3","gp2","io2","st1"]))],
+   dash:[["Volume",[F("size_gb",T("Size (GiB)","number")),F("type",S("Type",["gp3","gp2","io2","st1"])),F("iops",T("IOPS (gp3/io2)","number")),F("throughput",T("Throughput MB/s (gp3)","number"))]],
+     ["Lifecycle",[F("encrypted",S("Encrypted",["true","false"])),F("kms_key",T("KMS key ARN")),F("delete_on_termination",S("Delete on termination",["false","true"])),F("snapshot_id",T("From snapshot")),F("device_name",T("Device name"))]]]},
+ docker:{cat:"Containers & Orchestration",label:"Container image",ic:"🐳",color:"#2496ed",tag:"docker",props:{base:"python:3.12-slim",registry:"ecr"},
+   fields:[F("base",T("Base image")),F("registry",S("Registry",["ecr","dockerhub","ghcr"]))],
+   dash:[["Image",[F("base",T("Base image")),F("tag",T("Tag")),F("registry",S("Registry",["ecr","dockerhub","ghcr"])),F("repository",T("Repository name")),F("platform",S("Platform",["linux/amd64","linux/arm64"]))]],
+     ["Build",[F("build_context",T("Build context")),F("dockerfile",T("Dockerfile path")),F("multistage",S("Multi-stage",["yes","no"])),F("build_args",T("Build args")),F("push",S("Push on build",["yes","no"]))]]]},
+ k8s:{cat:"Containers & Orchestration",label:"Kubernetes (EKS)",ic:"☸",color:"#326ce5",tag:"cluster",props:{version:"1.30",node_type:"m6i.large",min_nodes:"2"},
+   fields:[F("version",S("Version",["1.30","1.29","1.28"])),F("node_type",T("Node instance type"))],
+   dash:[["Cluster",[F("version",S("Version",["1.30","1.29","1.28"])),F("endpoint",S("API endpoint",["public","private","public+private"])),F("logging",S("Control-plane logs",["off","api,audit","all"])),F("irsa",S("IRSA (OIDC)",["on","off"]))]],
+     ["Node group",[F("node_type",T("Node instance type")),F("capacity_type",S("Capacity",["on_demand","spot"])),F("min_nodes",T("Min nodes","number")),F("desired_nodes",T("Desired nodes","number")),F("max_nodes",T("Max nodes","number")),F("disk_gb",T("Node disk (GiB)","number")),F("autoscale",S("Cluster autoscaler",["on","off"]))]],
+     ["Add-ons",[F("vpc_cni",S("vpc-cni",["on","off"])),F("coredns",S("coredns",["on","off"])),F("kube_proxy",S("kube-proxy",["on","off"])),F("ebs_csi",S("EBS CSI driver",["on","off"]))]]]},
+ jenkins:{cat:"CI/CD",label:"Jenkins",ic:"🧰",color:"#d33833",tag:"ci",props:{executors:"4",agent:"kubernetes"},
+   fields:[F("executors",T("Executors","number")),F("agent",S("Agent mode",["kubernetes","ec2","docker"]))],
+   dash:[["Controller",[F("version",S("Version",["lts","weekly"])),F("executors",T("Executors","number")),F("url",T("Jenkins URL")),F("jcasc",S("Config-as-code",["on","off"]))]],
+     ["Agents & pipeline",[F("agent",S("Agent",["kubernetes","ec2","docker"])),F("repo",T("Pipeline repo")),F("branch",T("Branch")),F("credentials_store",S("Credentials store",["aws-secrets","vault","jenkins"])),F("plugins",T("Plugins"))]]]},
+ argocd:{cat:"CI/CD",label:"Argo CD",ic:"🐙",color:"#ef7b4d",tag:"gitops",props:{sync:"auto",repo:""},
+   fields:[F("sync",S("Sync policy",["auto","manual"])),F("repo",T("Git repo"))],
+   dash:[["Application",[F("repo",T("Git repo")),F("path",T("Path")),F("revision",T("Target revision")),F("namespace",T("Destination namespace")),F("project",T("Argo project"))]],
+     ["Sync policy",[F("sync",S("Policy",["auto","manual"])),F("prune",S("Prune",["on","off"])),F("selfheal",S("Self-heal",["on","off"])),F("create_namespace",S("Auto-create namespace",["on","off"])),F("ha",S("High availability",["off","on"]))]]]},
+ prometheus:{cat:"Observability",label:"Prometheus",ic:"🔥",color:"#e6522c",tag:"metrics",props:{interval:"15s",retention:"15d"},
+   fields:[F("interval",S("Scrape interval",["15s","30s","60s"])),F("retention",T("Retention"))],
+   dash:[["Scrape & storage",[F("interval",S("Scrape interval",["15s","30s","60s"])),F("eval_interval",S("Evaluation interval",["15s","30s","60s"])),F("retention",T("Retention (e.g. 15d)")),F("storage_size",T("TSDB volume (GiB)","number")),F("remote_write",T("Remote write URL"))]],
+     ["Targets, alerting, Grafana",[F("scrape_targets",T("Extra targets")),F("exporters",T("Exporters (node, cadvisor…)")),F("alertmanager",S("Alertmanager",["on","off"])),F("rule_files",T("Alert rule files")),F("grafana",S("Grafana",["on","off"]))]]]},
+ grafana:{cat:"Observability",label:"Grafana",ic:"📈",color:"#f46800",tag:"dashboards",props:{auth:"oauth"},
+   fields:[F("auth",S("Auth",["oauth","basic","anonymous"]))],
+   dash:[["Grafana",[F("auth",S("Auth",["oauth","basic","anonymous"])),F("admin_user",T("Admin user")),F("datasource",T("Default datasource")),F("dashboards",T("Provisioned dashboards")),F("plugins",T("Plugins")),F("smtp",S("SMTP alerts",["off","on"])),F("persistence",S("Persistence",["on","off"]))]]]},
+ spark:{cat:"Production",label:"DGX Spark (prod)",ic:"🏭",color:"#ef6a6a",tag:"on-prem · not in TF",props:{model_class:"qwen3-4b",quant:"fp4"},
+   fields:[F("model_class",S("Model class",["qwen3-4b","qwen3-8b","llama3-8b"])),F("quant",S("Quantization",["fp4","nvfp4","int4-awq"]))],
+   dash:[["Inference target",[F("model_class",S("Model",["qwen3-4b","qwen3-8b","llama3-8b"])),F("quant",S("Quantization",["fp4","nvfp4","int4-awq"])),F("engine",S("Engine",["vllm","tensorrt-llm"])),F("context_len",T("Context length","number")),F("max_batch",T("Max batch","number")),F("tensor_parallel",T("Tensor parallel","number")),F("kv_cache_dtype",S("KV cache dtype",["fp8","fp16"]))]]]},
+};
+
+const LINK_RULES=new Set(["subnet>vpc","igw>vpc","sg>vpc","app>subnet","gpu>subnet","app>sg","gpu>sg","app>vpc","gpu>vpc",
+ "ebs>gpu","ebs>app","lb>subnet","lb>sg","lb>app","lb>gpu","waf>lb","waf>cloudfront","cloudfront>lb","cloudfront>app",
+ "k8s>subnet","k8s>vpc","docker>k8s","docker>app","docker>gpu","jenkins>k8s","jenkins>app","argocd>k8s",
+ "prometheus>k8s","prometheus>app","prometheus>gpu","prometheus>lb","grafana>prometheus"]);
+const PRICE={"t3.large":0.0832,"t3.xlarge":0.1664,"m6i.large":0.096,"m6i.xlarge":0.192,"g5.xlarge":1.006,"g6.xlarge":0.805,"g5.2xlarge":1.212,"g6.2xlarge":0.9776};
+
+// ---------------------------------------------------------------------------
+let nodes=[],edges=[],sel=null,selEdge=null,uid=1,scale=1;
+let MODE="sim",curProject=null,awsProfile=null,awsRegion=null;
+const $=id=>document.getElementById(id);
+const canvas=()=>$("canvas");
+const now=()=>new Date().toLocaleTimeString();
+function esc(s){return String(s).replace(/[&<>"]/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[m]));}
+function log(msg,cls=""){const c=$("console"),l=document.createElement("div");
+  l.innerHTML=`<span class="t">${now()}</span>  <span class="${cls}">${esc(msg)}</span>`;c.appendChild(l);c.scrollTop=c.scrollHeight;}
+function markDirty(){$("dirtyFlag").textContent="● unsaved";simOk=false;}
+
+// ---- palette ----
+function buildPalette(){const p=$("palette");p.innerHTML="";
+  for(const cat of CATS){const items=Object.entries(NODE_DEFS).filter(([,d])=>d.cat===cat);if(!items.length)continue;
+    const h=document.createElement("div");h.className="pcat";h.textContent=cat;p.appendChild(h);
+    for(const[t,d]of items){const el=document.createElement("div");el.className="pal-item";el.draggable=true;el.dataset.type=t;
+      el.innerHTML=`<span class="pal-ic" style="background:${d.color}22;color:${d.color}">${d.ic}</span>${d.label}`;
+      el.addEventListener("dragstart",e=>e.dataTransfer.setData("type",t));p.appendChild(el);}}}
+$("canvasScroll").addEventListener("dragover",e=>e.preventDefault());
+$("canvasScroll").addEventListener("drop",e=>{e.preventDefault();const t=e.dataTransfer.getData("type");if(!t)return;
+  const pt=toCanvas(e.clientX,e.clientY);addNode(t,pt.x-80,pt.y-24);});
+function addNode(type,x,y){const d=NODE_DEFS[type];nodes.push({id:"n"+(uid++),type,label:d.label,x:Math.max(0,x),y:Math.max(0,y),props:JSON.parse(JSON.stringify(d.props))});
+  render();selectNode(nodes[nodes.length-1].id);markDirty();log("added "+d.label);}
+
+// ---- zoom + pan ----
+function toCanvas(clientX,clientY){const r=canvas().getBoundingClientRect();return{x:(clientX-r.left)/scale,y:(clientY-r.top)/scale};}
+function applyZoom(){canvas().style.transform=`scale(${scale})`;$("zval").textContent=Math.round(scale*100)+"%";}
+function zoomBy(d){scale=Math.min(2,Math.max(0.3,+(scale+d).toFixed(2)));applyZoom();}
+function zoomReset(){scale=1;applyZoom();}
+$("canvasScroll").addEventListener("wheel",e=>{
+  if(e.ctrlKey||e.metaKey){e.preventDefault();zoomBy(e.deltaY<0?0.1:-0.1);}
+  else if(e.shiftKey){e.preventDefault();$("canvasScroll").scrollLeft+=e.deltaY;}   // physical horizontal scroll
+},{passive:false});
+// drag empty space to pan
+$("canvasScroll").addEventListener("pointerdown",e=>{
+  if(e.target.id!=="canvas"&&e.target.id!=="edges"&&e.target.tagName!=="svg")return;
+  const sc=$("canvasScroll"),sx=e.clientX,sy=e.clientY,sl=sc.scrollLeft,st=sc.scrollTop;let moved=false;
+  sc.classList.add("panning");
+  const mv=m=>{if(Math.abs(m.clientX-sx)+Math.abs(m.clientY-sy)>3)moved=true;sc.scrollLeft=sl-(m.clientX-sx);sc.scrollTop=st-(m.clientY-sy);};
+  const up=()=>{sc.classList.remove("panning");document.removeEventListener("pointermove",mv);document.removeEventListener("pointerup",up);if(!moved)clearSel();};
+  document.addEventListener("pointermove",mv);document.addEventListener("pointerup",up);
+});
+
+// ---- render ----
+function render(){const cv=canvas();cv.querySelectorAll(".node").forEach(e=>e.remove());
+  for(const n of nodes){const d=NODE_DEFS[n.type],el=document.createElement("div");
+    el.className="node"+(sel===n.id?" sel":"");el.style.left=n.x+"px";el.style.top=n.y+"px";el.dataset.id=n.id;
+    el.innerHTML=`<span class="tag">${d.tag}</span>
+      <div class="nhead"><span class="nic" style="background:${d.color}22;color:${d.color}">${d.ic}</span>${esc(n.label)}</div>
+      <div class="nmeta">${esc(metaOf(n))}</div><span class="dash-btn" data-dash="${n.id}">⊞ Dashboard</span>
+      <div class="port in" data-id="${n.id}"></div><div class="port out" data-id="${n.id}"></div>`;
+    cv.appendChild(el);wireNode(el,n);
+    el.querySelector(".dash-btn").addEventListener("click",ev=>{ev.stopPropagation();openDashboard(n.id);});}
+  renderEdges();updateCost();}
+function metaOf(n){const p=n.props;
+  if(n.type==="app"||n.type==="gpu")return(p.instance_type||"")+(p.desired_state?" · "+p.desired_state:"");
+  if(n.type==="ebs")return p.type+" "+p.size_gb+" GiB";
+  if(n.type==="vpc"||n.type==="subnet")return p.cidr;
+  if(n.type==="sg")return p.ingress_cidr; if(n.type==="lb")return p.type+" · "+p.scheme;
+  if(n.type==="waf")return p.default_action+" · "+p.rate_limit+"/5m"; if(n.type==="cloudfront")return p.price_class;
+  if(n.type==="k8s")return "v"+p.version+" · "+p.node_type; if(n.type==="docker")return p.base;
+  if(n.type==="jenkins")return p.executors+" executors"; if(n.type==="argocd")return "sync "+p.sync;
+  if(n.type==="prometheus")return p.interval+" · "+p.retention; if(n.type==="grafana")return "auth "+p.auth;
+  if(n.type==="spark")return p.model_class+" · "+p.quant; return n.id;}
+function portCenter(id,w){const n=nodes.find(x=>x.id===id);if(!n)return{x:0,y:0};const h=58;return w==="out"?{x:n.x+164,y:n.y+h/2}:{x:n.x,y:n.y+h/2};}
+function renderEdges(){const layer=$("edgeLayer");layer.innerHTML="";
+  for(const e of edges){const a=portCenter(e.source,"out"),b=portCenter(e.target,"in"),dx=Math.max(40,Math.abs(b.x-a.x)/2),
+    dp=`M ${a.x} ${a.y} C ${a.x+dx} ${a.y}, ${b.x-dx} ${b.y}, ${b.x} ${b.y}`,ok=isValidLink(e),hit=mkPath(dp,"hit");
+    hit.addEventListener("click",()=>selectEdge(e.id));layer.appendChild(hit);
+    layer.appendChild(mkPath(dp,"edge"+(ok?"":" invalid")+(selEdge===e.id?" sel":"")));}}
+function mkPath(d,cls){const p=document.createElementNS("http://www.w3.org/2000/svg","path");p.setAttribute("d",d);p.setAttribute("class",cls);return p;}
+
+// ---- node drag + link ----
+function wireNode(el,n){
+  el.addEventListener("pointerdown",ev=>{if(ev.target.classList.contains("port")||ev.target.classList.contains("dash-btn"))return;
+    ev.preventDefault();ev.stopPropagation();selectNode(n.id);
+    const start=toCanvas(ev.clientX,ev.clientY),ox=start.x-n.x,oy=start.y-n.y;el.setPointerCapture(ev.pointerId);el.style.cursor="grabbing";
+    const move=m=>{const p=toCanvas(m.clientX,m.clientY);n.x=Math.max(0,p.x-ox);n.y=Math.max(0,p.y-oy);el.style.left=n.x+"px";el.style.top=n.y+"px";renderEdges();};
+    const up=()=>{el.releasePointerCapture(ev.pointerId);el.style.cursor="grab";markDirty();el.removeEventListener("pointermove",move);el.removeEventListener("pointerup",up);};
+    el.addEventListener("pointermove",move);el.addEventListener("pointerup",up);});
+  el.querySelector(".port.out").addEventListener("pointerdown",ev=>{ev.preventDefault();ev.stopPropagation();
+    const a=portCenter(n.id,"out"),tmp=$("tmpEdge");tmp.style.display="";
+    const move=m=>{const p=toCanvas(m.clientX,m.clientY);tmp.setAttribute("d",`M ${a.x} ${a.y} L ${p.x} ${p.y}`);};
+    const up=m=>{tmp.style.display="none";document.removeEventListener("pointermove",move);document.removeEventListener("pointerup",up);
+      const tgt=document.elementFromPoint(m.clientX,m.clientY)?.closest(".node");if(tgt&&tgt.dataset.id!==n.id)addEdge(n.id,tgt.dataset.id);};
+    document.addEventListener("pointermove",move);document.addEventListener("pointerup",up);});
+}
+function addEdge(s,t){if(edges.some(e=>e.source===s&&e.target===t))return;const e={id:"e"+(uid++),source:s,target:t};edges.push(e);renderEdges();markDirty();
+  const ok=isValidLink(e);log(`link ${label(s)} → ${label(t)}  ${ok?"✓":"⚠ not a valid pairing"}`,ok?"ok":"warn");selectEdge(e.id);}
+function label(id){const n=nodes.find(x=>x.id===id);return n?NODE_DEFS[n.type].label:id;}
+function typeOf(id){const n=nodes.find(x=>x.id===id);return n?n.type:"";}
+function isValidLink(e){return LINK_RULES.has(typeOf(e.source)+">"+typeOf(e.target));}
+
+// ---- selection / inspector ----
+function selectNode(id){sel=id;selEdge=null;render();showNodeInspector(id);}
+function selectEdge(id){selEdge=id;sel=null;render();showEdgeInspector(id);}
+function clearSel(){sel=null;selEdge=null;render();$("inspBody").innerHTML="Nothing selected.";}
+function fieldHtml(id,n,f){if(f.t==="select")return `<label>${f.label}</label><select onchange="setProp('${id}','${f.k}',this.value)">`+
+    f.opts.map(o=>`<option ${String(n.props[f.k])===o?"selected":""}>${o}</option>`).join("")+`</select>`;
+  return `<label>${f.label}</label><input type="${f.t}" value="${esc(n.props[f.k]??"")}" onchange="setProp('${id}','${f.k}',this.value)">`;}
+function showNodeInspector(id){const n=nodes.find(x=>x.id===id);if(!n)return;const d=NODE_DEFS[n.type];
+  let h=`<div style="font-weight:650">${d.ic} ${esc(n.label)}</div><div class="kpill">${n.type}</div><div class="kpill">${d.cat}</div>`;
+  h+=`<label>Label</label><input value="${esc(n.label)}" onchange="setProp('${id}','__label',this.value)">`;
+  d.fields.forEach(f=>h+=fieldHtml(id,n,f));
+  h+=`<button class="btn btn-sm btn-ok" style="margin-top:12px;width:100%" onclick="openDashboard('${id}')">⊞ Open full dashboard</button>`;
+  if(n.type==="spark")h+=`<div class="hint" style="margin-top:8px">On-prem production host — in the design, <b>not</b> provisioned by terraform.</div>`;
+  h+=`<button class="btn btn-sm btn-bad" style="margin-top:8px;width:100%" onclick="deleteNode('${id}')">Delete node</button>`;
+  $("inspBody").innerHTML=h;}
+function showEdgeInspector(id){const e=edges.find(x=>x.id===id);if(!e)return;const ok=isValidLink(e);
+  $("inspBody").innerHTML=`<div style="font-weight:650">Link</div><div class="kpill">${label(e.source)}</div>→<div class="kpill">${label(e.target)}</div>
+    <div class="hint" style="color:${ok?'var(--ok)':'var(--bad)'};margin-top:6px">${ok?"✓ Valid pairing":"⚠ "+whyInvalid(e)}</div>
+    <button class="btn btn-sm btn-ok" style="margin-top:10px;width:100%" onclick="testConnection()">⇄ Test current connection</button>
+    <button class="btn btn-sm btn-bad" style="margin-top:8px;width:100%" onclick="deleteEdge('${id}')">Delete link</button>`;}
+function whyInvalid(e){const a=[...LINK_RULES].filter(r=>r.startsWith(typeOf(e.source)+">")).map(r=>r.split(">")[1]);
+  return `${typeOf(e.source)} → ${typeOf(e.target)} isn't allowed. From ${typeOf(e.source)} you can link to: ${a.join(", ")||"(nothing)"}.`;}
+function setProp(id,k,v){const n=nodes.find(x=>x.id===id);if(!n)return;if(k==="__label")n.label=v;else n.props[k]=v;
+  render();if(sel===id)showNodeInspector(id);markDirty();}
+function deleteNode(id){nodes=nodes.filter(n=>n.id!==id);edges=edges.filter(e=>e.source!==id&&e.target!==id);clearSel();markDirty();log("deleted "+id,"warn");closeModal();}
+function deleteEdge(id){edges=edges.filter(e=>e.id!==id);clearSel();markDirty();}
+document.addEventListener("keydown",e=>{if((e.key==="Delete"||e.key==="Backspace")&&!/INPUT|SELECT/.test(document.activeElement.tagName)){if(sel)deleteNode(sel);else if(selEdge)deleteEdge(selEdge);}});
+
+// ---- dashboard modal + Test config ----
+function openDashboard(id){const n=nodes.find(x=>x.id===id);if(!n)return;const d=NODE_DEFS[n.type];
+  let h=`<h2><span class="nic" style="background:${d.color}22;color:${d.color}">${d.ic}</span>${esc(n.label)} — dashboard</h2>
+    <div class="sub">${d.cat} · ${d.tag} · ${n.id} · every configurable variable for this component</div>`;
+  for(const[title,fields]of(d.dash||[])){h+=`<div class="dash-sec"><h4>${title}</h4><div class="dash-grid">`;
+    for(const f of fields){const val=n.props[f.k]??"";
+      if(f.t==="select")h+=`<div><label>${f.label}</label><select onchange="setProp('${id}','${f.k}',this.value)">`+
+        (f.opts.includes(String(val))?"":`<option ${val===""?"selected":""} value=""></option>`)+
+        f.opts.map(o=>`<option ${String(val)===o?"selected":""}>${o}</option>`).join("")+`</select></div>`;
+      else h+=`<div><label>${f.label}</label><input type="${f.t}" value="${esc(val)}" onchange="setProp('${id}','${f.k}',this.value)"></div>`;}
+    h+=`</div></div>`;}
+  h+=`<div class="testout" id="testOut"></div>
+    <div class="foot"><button class="btn btn-ok" onclick="testComponent('${id}')">⚡ Test config</button>
+      <button class="btn" onclick="closeModal()">Done</button></div>`;
+  openModal(h);}
+function openModal(html){$("modalBody").innerHTML=html;$("overlay").classList.add("show");}
+function closeModal(){$("overlay").classList.remove("show");}
+
+async function testComponent(id){
+  const n=nodes.find(x=>x.id===id);if(!n)return;const out=$("testOut");out.className="testout show";
+  const issues=validateComponent(n);
+  // live backend cross-check if available
+  if(MODE==="live"){try{const r=await fetch("/api/component/validate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:n.type,props:n.props})});
+    const d=await r.json();(d.issues||[]).forEach(i=>{if(!issues.some(x=>x.field===i.field&&x.msg===i.msg))issues.push(i);});}catch(e){}}
+  const errs=issues.filter(i=>i.level==="error"),warns=issues.filter(i=>i.level==="warn");
+  out.innerHTML=(errs.length?`<div style="color:var(--bad)">✗ ${errs.length} error(s)</div>`:`<div style="color:var(--ok)">✓ config valid</div>`)+
+    issues.map(i=>`<div style="color:${i.level==="error"?"var(--bad)":i.level==="warn"?"var(--warn)":"var(--mute)"}">• [${i.field||"-"}] ${esc(i.msg)}</div>`).join("");
+  log(`Test config ${n.type}: ${errs.length?errs.length+" error(s)":"valid"}${warns.length?", "+warns.length+" warning(s)":""}`,errs.length?"err":"ok");
+}
+function validateComponent(n){
+  const p=n.props,iss=[];const isNum=v=>v!==""&&v!=null&&!isNaN(+v);
+  const cidrRe=/^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}$/;
+  for(const k of["cidr","ingress_cidr","secondary_cidr"])if(p[k]&&!cidrRe.test(p[k]))iss.push({level:"error",field:k,msg:k+" is not a valid CIDR."});
+  for(const k of["rate_limit","listener_port","target_port","executors","min_nodes","max_nodes","desired_nodes","size_gb","root_volume_gb","iops","throughput","idle_timeout","context_len","max_batch","tensor_parallel","hours_day","storage_size","disk_gb"])
+    if(k in p&&p[k]!==""&&!isNum(p[k]))iss.push({level:"error",field:k,msg:k+" must be a number."});
+  if(n.type==="k8s"&&isNum(p.min_nodes)&&isNum(p.max_nodes)&&+p.min_nodes>+p.max_nodes)iss.push({level:"error",field:"max_nodes",msg:"max_nodes < min_nodes."});
+  if(n.type==="lb"&&p.protocol==="HTTPS"&&!p.certificate_arn)iss.push({level:"warn",field:"certificate_arn",msg:"HTTPS listener without an ACM certificate."});
+  if(n.type==="cloudfront"&&p.acm_cert_arn&&!p.aliases)iss.push({level:"warn",field:"aliases",msg:"Custom cert set but no alternate domain (CNAME)."});
+  if(n.type==="gpu"&&p.spot==="on"&&!p.spot_max_price)iss.push({level:"warn",field:"spot_max_price",msg:"Spot enabled without a max price."});
+  if(n.type==="waf"&&p.scope==="CLOUDFRONT")iss.push({level:"info",field:"scope",msg:"CLOUDFRONT-scope WAF must be created in us-east-1."});
+  // required-ish
+  for(const f of (NODE_DEFS[n.type].fields||[]))if((p[f.k]??"")==="" )iss.push({level:"info",field:f.k,msg:f.label+" is empty."});
+  return iss;
+}
+
+// ---- cost ----
+function updateCost(){let a=0,g=0,eb=0;for(const n of nodes){if(n.type==="app")a+=(PRICE[n.props.instance_type]||0)*730;
+  if(n.type==="gpu")g+=(PRICE[n.props.instance_type]||0)*(+n.props.hours_day||0)*30;if(n.type==="ebs")eb+=(+n.props.size_gb||0)*0.08;}
+  window.__cost=a+g+eb;$("tCost").textContent="$"+Math.round(window.__cost);}
+
+// ===========================================================================
+// Validate + Test connection
+// ===========================================================================
+function validateDesign(verbose){const iss=[],has=t=>nodes.some(n=>n.type===t);
+  if(!has("vpc"))iss.push(["error","No VPC — network resources need one."]);
+  if(!has("app"))iss.push(["error","No app box — the always-on anchor is required."]);
+  for(const e of edges)if(!isValidLink(e))iss.push(["error",`Invalid link: ${label(e.source)} → ${label(e.target)}.`]);
+  if(verbose){if(!iss.length)log("Validate: design is consistent ✓","ok");iss.forEach(([lv,m])=>log("["+lv+"] "+m,lv==="error"?"err":lv==="warn"?"warn":""));}
+  return iss;}
+async function testConnection(){
+  if(selEdge){const e=edges.find(x=>x.id===selEdge),ok=isValidLink(e);
+    log(`Test connection: ${label(e.source)} → ${label(e.target)} … ${ok?"VALID ✓":"INVALID ✗ — "+whyInvalid(e)}`,ok?"ok":"err");return;}
+  log("Test connection: validating design + checking control-plane / AWS…");
+  const iss=validateDesign(false),errs=iss.filter(i=>i[0]==="error");iss.forEach(([lv,m])=>log("  ["+lv+"] "+m,lv==="error"?"err":lv==="warn"?"warn":""));
+  log(errs.length?`  design: ${errs.length} error(s)`:"  design: valid ✓",errs.length?"err":"ok");
+  try{const s=await(await fetch("/api/status",{cache:"no-store"})).json();
+    log(`  control-plane: reachable · terraform ${s.terraform?"OK":"MISSING"}`,s.terraform?"ok":"warn");}catch(e){log("  control-plane: NOT reachable (simulated).","warn");return;}
+  try{const a=await(await fetch("/api/aws/identity"+awsQuery())).json();
+    log(a.connected?`  AWS: connected · account ${a.account}`:`  AWS: not connected — ${a.reason||""}`,a.connected?"ok":"warn");}catch(e){}
+}
+
+// ===========================================================================
+// Derive config + Push
+// ===========================================================================
+function deriveConfig(){const app=nodes.find(n=>n.type==="app"),gpu=nodes.find(n=>n.type==="gpu"),sg=nodes.find(n=>n.type==="sg");
+  const ebs=gpu&&nodes.find(n=>n.type==="ebs"&&edges.some(e=>(e.source===n.id&&e.target===gpu.id)||(e.target===n.id&&e.source===gpu.id)));
+  return{region:$("region").value,allowed_ssh_cidrs:[sg?sg.props.ingress_cidr:"203.0.113.4/32"],app_instance_type:app?app.props.instance_type:"t3.large",
+    gpu_enabled:!!gpu,gpu_instance_type:gpu?gpu.props.instance_type:"g5.xlarge",gpu_desired_state:gpu?gpu.props.desired_state:"stopped",
+    gpu_data_volume_gb:ebs?(+ebs.props.size_gb||100):100};}
+function graphPayload(){return{nodes,edges,meta:{region:$("region").value,generated:new Date().toISOString()}};}
+async function pushImplement(){const iss=validateDesign(true);
+  if(iss.some(i=>i[0]==="error")){log("Push blocked — resolve errors above.","err");switchConsole(true);return;}
+  // Gate: anything that needs authentication must pass simulation first.
+  if(authItems().length&&!simOk){log("Push blocked — run the Simulation stage first so the build has every credential it needs.","warn");switchConsole(true);switchView("simulation");return;}
+  const extra=nodes.filter(n=>!["vpc","subnet","igw","sg","app","gpu","ebs","lb","waf","cloudfront"].includes(n.type));
+  if(nodes.some(n=>["lb","waf","cloudfront"].includes(n.type)))log("note: LB/WAF/CloudFront map to the front-door terraform module — wire it in root main.tf to provision the edge.","warn");
+  if(extra.length)log(`note: ${[...new Set(extra.map(n=>n.type))].join(", ")} are design-time only — provision via their own modules/Helm.`,"warn");
+  const cfg=deriveConfig();log("Derived terraform config: "+JSON.stringify(cfg));switchView("monitor");
+  if(MODE==="live"){await liveRun("/api/design/apply",{graph:graphPayload(),config:cfg});if(curProject)await setProjectStatus(curProject,"pushed");}
+  else simPush(cfg);}
+
+// ===========================================================================
+// Projects
+// ===========================================================================
+const LS="anas_infra_monitor_projects";
+const LS_LINKS="anas_infra_monitor_links";
+function lsAll(){try{return JSON.parse(localStorage.getItem(LS)||"{}");}catch{return{};}}
+function lsSet(o){try{localStorage.setItem(LS,JSON.stringify(o));}catch{}}
+function slugify(s){return s.trim().toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,60);}
+async function listProjects(){if(MODE==="live"){try{return await(await fetch("/api/projects",{cache:"no-store"})).json();}catch{return[];}}
+  return Object.values(lsAll()).map(p=>({slug:p.slug,name:p.name,status:p.status,updated:p.updated,nodes:(p.graph?.nodes||[]).length,edges:(p.graph?.edges||[]).length}));}
+async function renderProjects(){const list=await listProjects(),grid=$("pgrid");grid.innerHTML="";
+  if(!list.length)grid.innerHTML=`<div class="hint">No projects yet. Click <b>＋ New project</b> to start one.</div>`;
+  for(const p of list){const el=document.createElement("div");el.className="pcard"+(curProject===p.slug?" cur":"");
+    const monAct=p.status==="monitoring"?`<button class="btn btn-sm btn-warn" onclick="event.stopPropagation();stopMonitoringProject('${p.slug}')">■ Stop monitoring</button>`
+      :`<button class="btn btn-sm" onclick="event.stopPropagation();monitorProject('${p.slug}')">📈 Monitor</button>`;
+    const nl=Object.keys(allLinks[p.slug]||{}).length;
+    el.innerHTML=`<div class="pn">${esc(p.name)}</div><div class="pfolder">designs/${p.slug}/</div>
+      <div><span class="badge s-${p.status}">${p.status}</span><span class="kpill">${p.nodes} nodes</span><span class="kpill">${p.edges} links</span>${nl?`<span class="kpill" style="color:var(--accent);border-color:var(--accent)">🔗 ${nl} direct link${nl>1?"s":""}</span>`:""}</div>
+      <div class="pacts"><button class="btn btn-sm btn-ok" onclick="event.stopPropagation();openProject('${p.slug}')">Open</button>
+        ${monAct}<button class="btn btn-sm btn-bad" onclick="event.stopPropagation();delProject('${p.slug}')">Delete</button></div>`;
+    el.addEventListener("click",()=>openProject(p.slug));grid.appendChild(el);}}
+async function newProject(){const name=prompt("New project name:");if(!name)return;const slug=slugify(name);if(!slug)return;
+  if(MODE==="live"){const r=await fetch("/api/projects",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name})});if(!r.ok){log("create failed: "+(await r.text()),"err");return;}}
+  else{const all=lsAll();if(all[slug]){alert("exists");return;}all[slug]={slug,name,status:"draft",updated:Date.now(),graph:{nodes:[],edges:[]}};lsSet(all);}
+  log("created project "+name,"ok");await openProject(slug);renderProjects();}
+async function openProject(slug){let g={nodes:[],edges:[]},name=slug;
+  if(MODE==="live"){try{const d=await(await fetch("/api/projects/"+slug)).json();g=d.graph||g;name=d.meta?.name||slug;}catch{log("open failed","err");return;}}
+  else{const p=lsAll()[slug];if(!p)return;g=p.graph||g;name=p.name;}
+  nodes=g.nodes||[];edges=g.edges||[];uid=Math.max(0,...nodes.map(n=>+String(n.id).slice(1)||0),...edges.map(e=>+String(e.id).slice(1)||0))+1;
+  curProject=slug;$("curProjName").textContent=name;$("dirtyFlag").textContent="";simOk=false;simResults=[];clearSel();render();loadLinksLive();switchView("design");log("opened project "+name);}
+async function saveCurrent(){if(!curProject){const name=prompt("Name this design to save it:");if(!name)return;const slug=slugify(name);
+    if(MODE==="live")await fetch("/api/projects",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name})}).catch(()=>{});
+    else{const all=lsAll();all[slug]={slug,name,status:"draft",updated:Date.now(),graph:{nodes:[],edges:[]}};lsSet(all);}curProject=slug;$("curProjName").textContent=name;}
+  if(MODE==="live"){const r=await fetch("/api/projects/"+curProject,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({graph:graphPayload()})});log(r.ok?"saved to designs/"+curProject+"/":"save failed",r.ok?"ok":"err");}
+  else{const all=lsAll();if(all[curProject]){all[curProject].graph=graphPayload();all[curProject].updated=Date.now();lsSet(all);}log("saved (local) designs/"+curProject+"/","ok");}
+  $("dirtyFlag").textContent="";renderProjects();}
+async function setProjectStatus(slug,status){if(MODE==="live"){await fetch("/api/projects/"+slug,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({graph:slug===curProject?graphPayload():{nodes:[],edges:[]},status})}).catch(()=>{});}
+  else{const all=lsAll();if(all[slug]){all[slug].status=status;lsSet(all);}}log(`project ${slug} → ${status}`);renderProjects();}
+async function monitorProject(slug){if(slug!==curProject)await openProject(slug);await setProjectStatus(slug,"monitoring");switchView("monitor");startMonitoring();}
+async function stopMonitoringProject(slug){await setProjectStatus(slug,"pushed");if(slug===curProject)stopMonitoring();}
+async function delProject(slug){if(!confirm("Delete project "+slug+"?"))return;
+  if(MODE==="live")await fetch("/api/projects/"+slug,{method:"DELETE"}).catch(()=>{});else{const all=lsAll();delete all[slug];lsSet(all);}
+  if(curProject===slug){curProject=null;$("curProjName").textContent="unsaved";}log("deleted "+slug,"warn");renderProjects();}
+
+// ===========================================================================
+// AWS — browser SSO sign-in (no key entry) + profile fallback
+// ===========================================================================
+function awsQuery(){const q=[];if(awsProfile)q.push("profile="+encodeURIComponent(awsProfile));if(awsRegion)q.push("region="+encodeURIComponent(awsRegion));return q.length?"?"+q.join("&"):"";}
+async function openAws(){
+  if(MODE!=="live"){openModal(`<h2>☁ Connect AWS</h2><div class="sub">Requires the control-plane backend.</div>
+    <div class="hint">Run <code>control-plane/server.py</code> and open this panel from it. Then sign in with <b>IAM Identity Center (SSO)</b>
+    right here in the browser — you approve on AWS's own page. For security this tool <b>never</b> asks you to type an access key.</div>
+    <div class="foot"><button class="btn" onclick="closeModal()">Close</button></div>`);return;}
+  let profiles=[];try{profiles=(await(await fetch("/api/aws/profiles")).json()).profiles||[];}catch{}
+  const ident=await(await fetch("/api/aws/identity"+awsQuery())).json().catch(()=>({connected:false}));
+  openModal(`<h2>☁ AWS connection</h2>
+    <div class="sub">Sign in from the browser via SSO — or use a configured profile. No access keys are entered here.</div>
+    <div class="dash-sec"><h4>Browser sign-in (IAM Identity Center / SSO)</h4>
+      <div class="dash-grid">
+        <div><label>SSO start URL</label><input id="ssoUrl" placeholder="https://your-org.awsapps.com/start"></div>
+        <div><label>SSO region</label><input id="ssoRegion" value="us-east-1"></div>
+        <div><label>Account ID (optional)</label><input id="ssoAccount" placeholder="auto: first account"></div>
+        <div><label>Role (optional)</label><input id="ssoRole" placeholder="auto: first role"></div>
+      </div>
+      <div class="hint" id="ssoStatus" style="margin-top:8px"></div>
+      <button class="btn btn-ok" style="margin-top:8px" onclick="awsSsoStart()">🔐 Sign in with AWS (browser)</button>
+    </div>
+    <div class="dash-sec"><h4>Or use a configured profile</h4>
+      <label>Profile</label><select id="awsProfSel">${["(default)",...profiles].map(p=>`<option ${awsProfile===p?"selected":""}>${p}</option>`).join("")}</select>
+      <label>Region</label><input id="awsRegSel" value="${awsRegion||$("region").value}">
+      <button class="btn" style="margin-top:8px" onclick="awsUseProfile()">Use profile</button></div>
+    <div class="dash-sec"><h4>Identity</h4><div class="hint" id="awsIdent">${ident.connected?`✓ account <b>${ident.account}</b><br>${esc(ident.arn||"")}`:`not connected — ${esc(ident.reason||"")}`}</div>
+      <button class="btn" style="margin-top:8px" onclick="awsDiscover()">Reflect account resources (read-only)</button></div>
+    <div class="foot"><button class="btn" onclick="closeModal()">Close</button></div>`);
+}
+let _ssoTimer=null;
+async function awsSsoStart(){
+  const body={start_url:$("ssoUrl").value.trim(),sso_region:$("ssoRegion").value.trim()||"us-east-1",
+    account_id:$("ssoAccount").value.trim()||null,role_name:$("ssoRole").value.trim()||null};
+  if(!body.start_url){$("ssoStatus").textContent="Enter your SSO start URL first.";return;}
+  $("ssoStatus").textContent="Starting sign-in…";
+  const r=await fetch("/api/aws/login/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}).then(x=>x.json()).catch(()=>({ok:false,reason:"request failed"}));
+  if(!r.ok){$("ssoStatus").innerHTML=`<span style="color:var(--bad)">${esc(r.reason||"failed")}</span>`;log("AWS sign-in start failed: "+(r.reason||""),"err");return;}
+  $("ssoStatus").innerHTML=`Approve in the AWS tab that just opened (code <b>${r.user_code}</b>). Waiting…`;
+  window.open(r.verification_uri,"_blank","noopener");
+  log("AWS SSO: approve in browser (code "+r.user_code+")");
+  clearInterval(_ssoTimer);
+  _ssoTimer=setInterval(async()=>{
+    const p=await fetch("/api/aws/login/poll",{method:"POST"}).then(x=>x.json()).catch(()=>({status:"error"}));
+    if(p.status==="pending")return;
+    clearInterval(_ssoTimer);
+    if(p.status==="connected"){$("awsChip").classList.add("good");$("awsText").textContent=p.account;awsProfile=null;
+      $("ssoStatus").innerHTML=`<span style="color:var(--ok)">✓ connected · account ${p.account} · role ${p.role}</span>`;
+      if($("awsIdent"))$("awsIdent").innerHTML=`✓ account <b>${p.account}</b> · role ${esc(p.role)}`;log("AWS connected via SSO · account "+p.account,"ok");}
+    else{$("ssoStatus").innerHTML=`<span style="color:var(--bad)">${esc(p.reason||"sign-in failed")}</span>`;log("AWS sign-in failed: "+(p.reason||""),"err");}
+  },(r.interval||5)*1000);
+}
+async function awsUseProfile(){const p=$("awsProfSel").value;awsProfile=(p&&p!=="(default)")?p:null;awsRegion=$("awsRegSel").value||null;
+  const a=await(await fetch("/api/aws/identity"+awsQuery())).json().catch(()=>({connected:false}));
+  if(a.connected){$("awsChip").classList.add("good");$("awsText").textContent=a.account;if($("awsIdent"))$("awsIdent").innerHTML=`✓ account <b>${a.account}</b><br>${esc(a.arn||"")}`;log("AWS connected · account "+a.account,"ok");}
+  else{$("awsChip").classList.remove("good");$("awsText").textContent="not connected";if($("awsIdent"))$("awsIdent").innerHTML=`not connected — ${esc(a.reason||"")}`;log("AWS not connected — "+(a.reason||""),"warn");}}
+async function awsDiscover(){log("Reading existing AWS resources (read-only)…");
+  const d=await(await fetch("/api/aws/discover"+awsQuery())).json().catch(()=>({available:false}));
+  if(!d.available){log("discover unavailable: "+(d.reason||""),"warn");return;}
+  log(`AWS account: ${d.vpcs.length} VPC(s), ${d.instances.length} instance(s) in ${d.region}.`,"ok");
+  d.instances.slice(0,12).forEach(i=>log(`  ${i.id} ${i.type} ${i.state} ${i.name||""}`));}
+async function detectAws(){if(MODE!=="live")return;try{const a=await(await fetch("/api/aws/identity")).json();
+  if(a.connected){$("awsChip").classList.add("good");$("awsText").textContent=a.account;awsRegion=a.region;}}catch{}}
+
+// ===========================================================================
+// Simulation stage — authenticate every item, surface failure points, and mint
+// persistent Direct links. Credentials live only for the run (never persisted).
+// ===========================================================================
+let simOk=false, allLinks={}, simResults=[];
+const simCreds={};   // nodeId -> {field: value}
+const CREDS_DEFS_UI={
+  jenkins:[["url","Jenkins URL",false],["user","User",false],["token","API token",true]],
+  argocd:[["url","Argo CD server URL",false],["user","User",false],["password","Password / token",true]],
+  grafana:[["url","Grafana URL",false],["api_key","API key",true]],
+  prometheus:[["url","Prometheus URL",false],["user","User (optional)",false],["password","Password (optional)",true]],
+  docker:[["registry","Registry host",false],["user","User",false],["token","Password / token",true]],
+  k8s:[["api_server","API server URL",false],["token","Bearer token",true]],
+  spark:[["endpoint","Spark endpoint URL",false],["user","User (optional)",false],["token","Token (optional)",true]],
+};
+const AWS_TYPES_UI=new Set(["vpc","subnet","igw","sg","app","gpu","ebs","lb","waf","cloudfront"]);
+function projKey(){return curProject||"_scratch";}
+function authItems(){return nodes.filter(n=>AWS_TYPES_UI.has(n.type)||CREDS_DEFS_UI[n.type]);}
+function awsConnected(){return $("awsText").textContent!=="not connected";}
+function loadLinks(){try{allLinks=JSON.parse(localStorage.getItem(LS_LINKS)||"{}");}catch{allLinks={};}}
+function saveLinksLocal(){try{localStorage.setItem(LS_LINKS,JSON.stringify(allLinks));}catch{}}
+async function loadLinksLive(){if(MODE!=="live")return;try{const d=await(await fetch("/api/sim/links?project="+encodeURIComponent(projKey()))).json();if(d.links&&Object.keys(d.links).length){allLinks[projKey()]=d.links;saveLinksLocal();}}catch{}}
+function setCred(id,k,v){(simCreds[id]=simCreds[id]||{})[k]=v;simOk=false;}
+function stripUserinfo(u){try{const url=new URL(u.includes("://")?u:"https://"+u);url.username="";url.password="";return url.origin+(url.pathname!=="/"?url.pathname:"");}catch{return u;}}
+function awsConsoleLink(t,r){r=r||"us-east-1";const m={
+  vpc:`https://${r}.console.aws.amazon.com/vpcconsole/home?region=${r}#vpcs:`,
+  subnet:`https://${r}.console.aws.amazon.com/vpcconsole/home?region=${r}#subnets:`,
+  igw:`https://${r}.console.aws.amazon.com/vpcconsole/home?region=${r}#igws:`,
+  sg:`https://${r}.console.aws.amazon.com/ec2/home?region=${r}#SecurityGroups:`,
+  app:`https://${r}.console.aws.amazon.com/ec2/home?region=${r}#Instances:`,
+  gpu:`https://${r}.console.aws.amazon.com/ec2/home?region=${r}#Instances:`,
+  ebs:`https://${r}.console.aws.amazon.com/ec2/home?region=${r}#Volumes:`,
+  lb:`https://${r}.console.aws.amazon.com/ec2/home?region=${r}#LoadBalancers:`,
+  waf:`https://console.aws.amazon.com/wafv2/homev2/web-acls?region=${r}`,
+  cloudfront:`https://console.aws.amazon.com/cloudfront/v4/home#/distributions`};
+  return m[t]||`https://${r}.console.aws.amazon.com/console/home?region=${r}`;}
+
+function renderSimulation(){
+  const body=$("simBody"),awsNodes=nodes.filter(n=>AWS_TYPES_UI.has(n.type)),toolNodes=nodes.filter(n=>CREDS_DEFS_UI[n.type]);
+  let h=`<div class="sec"><h3>☁ AWS items (${awsNodes.length})</h3>
+    <div class="note">Provisioned with your AWS connection — no keys entered here. On a passing run each gets a direct link to its AWS console view.</div>
+    <div class="cred-foot"><span class="st ${awsConnected()?'ok':'fail'}">${awsConnected()?'AWS connected':'AWS not connected'}</span>
+      <button class="btn btn-sm" onclick="openAws()">${awsConnected()?'Manage AWS':'Connect AWS'}</button></div>`;
+  h+=awsNodes.length?`<div class="linkspanel" style="margin-top:10px">`+awsNodes.map(n=>`<span class="kpill">${NODE_DEFS[n.type].ic} ${esc(n.label)}</span>`).join("")+`</div>`:`<div class="note">No AWS items in this design.</div>`;
+  h+=`</div>`;
+  h+=`<div class="sec"><h3>🔐 Tool credentials (${toolNodes.length})</h3>
+    <div class="note">Connection details for each tool. Held only for this run (in memory on the control-plane) to authenticate and build the direct link — never saved in the design, never logged.</div>`;
+  if(!toolNodes.length)h+=`<div class="note">No tools in this design need credentials.</div>`;
+  for(const n of toolNodes){const defs=CREDS_DEFS_UI[n.type],cur=simCreds[n.id]||{},res=simResults.find(r=>r.id===n.id),d=NODE_DEFS[n.type];
+    const cls=res?(res.status==="ok"?" ok":res.status==="fail"||res.status==="missing"?" "+res.status:""):"";
+    h+=`<div class="credcard${cls}"><div class="ch"><span class="nic" style="background:${d.color}22;color:${d.color}">${d.ic}</span>${esc(n.label)}<span class="kpill">${n.type}</span></div><div class="credgrid">`;
+    for(const[k,label,secret]of defs)h+=`<div><label>${label}</label><input type="${secret?'password':'text'}" autocomplete="off" value="${esc(cur[k]||'')}" oninput="setCred('${n.id}','${k}',this.value)"></div>`;
+    h+=`</div>`;
+    if(res)h+=`<div class="cred-foot"><span class="st ${res.status}">${res.status}</span><span class="rs">${esc(res.reason)}</span>${res.direct_link?`<a class="dlink" href="${esc(res.direct_link)}" target="_blank" rel="noopener">🔗 Direct link ↗</a>`:""}</div>`;
+    h+=`</div>`;}
+  h+=`</div>`;
+  if(simResults.length){h+=`<div class="sec"><h3>📋 Results</h3><div class="reslist">`;
+    for(const r of simResults)h+=`<div class="resrow"><span class="st ${r.status}">${r.status}</span><span class="nm">${esc(r.name)}</span><span class="rs">${esc(r.reason)}</span><span class="spacer" style="flex:1"></span>${r.direct_link?`<a class="dlink" href="${esc(r.direct_link)}" target="_blank" rel="noopener">🔗 ${esc(r.name)} ↗</a>`:""}</div>`;
+    h+=`</div></div>`;}
+  body.innerHTML=h;renderSimSummary();}
+function renderSimSummary(){const items=authItems(),ok=simResults.filter(r=>r.status==="ok").length,fail=simResults.filter(r=>r.status==="fail"||r.status==="missing").length;
+  $("simSummary").innerHTML=`
+    <div class="sim-stat"><div class="k">Items needing auth</div><div class="v">${items.length}</div></div>
+    <div class="sim-stat"><div class="k">Authenticated</div><div class="v" style="color:var(--ok)">${ok}</div></div>
+    <div class="sim-stat"><div class="k">Failure points</div><div class="v" style="color:${fail?'var(--bad)':'var(--mute)'}">${fail}</div></div>
+    <div class="sim-stat"><div class="k">Ready to push</div><div class="v" style="color:${simOk?'var(--ok)':'var(--warn)'}">${simOk?'yes':'no'}</div></div>`;}
+
+async function runSimulation(){
+  const errs=validateDesign(false).filter(i=>i[0]==="error");
+  if(errs.length){errs.forEach(([lv,m])=>log("["+lv+"] "+m,"err"));log("Fix design errors before simulating.","err");switchConsole(true);return;}
+  log("Simulation: authenticating every item that needs a connection…");
+  if(MODE==="live"){
+    for(const n of nodes.filter(x=>CREDS_DEFS_UI[x.type]))
+      await fetch("/api/sim/credentials",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({project:projKey(),component_id:n.id,type:n.type,creds:simCreds[n.id]||{}})}).catch(()=>{});
+    let d;try{d=await(await fetch("/api/sim/run",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({project:projKey(),graph:graphPayload(),region:$("region").value})})).json();}
+    catch(e){log("simulation request failed: "+e,"err");return;}
+    simResults=d.results||[];simOk=!!d.ready_to_push;allLinks[projKey()]=d.links||{};
+  }else{
+    simResults=simulateLocal();
+    allLinks[projKey()]=Object.fromEntries(simResults.filter(r=>r.direct_link).map(r=>[r.id,{name:r.name,type:r.type,url:r.direct_link}]));
+  }
+  saveLinksLocal();
+  const fails=simResults.filter(r=>r.status==="fail"||r.status==="missing");
+  fails.forEach(r=>log("  ✗ "+r.name+": "+r.reason,"err"));
+  simResults.filter(r=>r.status==="ok").forEach(r=>log("  ✓ "+r.name+" authenticated"+(r.direct_link?" → "+r.direct_link:""),"ok"));
+  log(fails.length?`Simulation: ${fails.length} failure point(s) — resolve before push.`:"Simulation passed — every item authenticated; direct links are live.",fails.length?"warn":"ok");
+  renderSimulation();}
+function simulateLocal(){const out=[],r=$("region").value;
+  for(const n of nodes){
+    if(AWS_TYPES_UI.has(n.type)){
+      if(awsConnected())out.push({id:n.id,type:n.type,name:n.label,status:"ok",reason:"AWS connected (simulated)",direct_link:awsConsoleLink(n.type,r)});
+      else out.push({id:n.id,type:n.type,name:n.label,status:"fail",reason:"AWS not connected — connect it on the Design tab.",direct_link:null});
+    }else if(CREDS_DEFS_UI[n.type]){
+      const defs=CREDS_DEFS_UI[n.type],cur=simCreds[n.id]||{},req=defs.filter(([k,label])=>!label.endsWith("(optional)")).map(([k])=>k),miss=req.filter(k=>!String(cur[k]||"").trim());
+      if(miss.length)out.push({id:n.id,type:n.type,name:n.label,status:"missing",reason:"missing credentials: "+miss.join(", "),direct_link:null});
+      else out.push({id:n.id,type:n.type,name:n.label,status:"ok",reason:"authenticated (simulated)",direct_link:stripUserinfo(cur.url||cur.endpoint||cur.api_server||cur.registry||"")});
+    }else out.push({id:n.id,type:n.type,name:n.label,status:"skipped",reason:"no connection required",direct_link:null});
+  }
+  simOk=!out.some(x=>x.status==="fail"||x.status==="missing");return out;}
+
+// ===========================================================================
+// Monitor + live feed
+// ===========================================================================
+const monRes={};let monTimer=null,chartData=[],flowTraffic=0,flowErr=null;
+function deriveMonFromGraph(){const r={};
+  if(nodes.some(n=>n.type==="cloudfront"))r.cloudfront={name:"CloudFront",meta:"edge",state:"pending",kind:"edge"};
+  if(nodes.some(n=>n.type==="waf"))r.waf={name:"WAF",meta:"web acl",state:"pending",kind:"edge"};
+  if(nodes.some(n=>n.type==="lb"))r.lb={name:"Load balancer",meta:"alb",state:"pending",kind:"edge"};
+  if(nodes.some(n=>n.type==="vpc"))r.vpc={name:"VPC",meta:"network",state:"pending",kind:"net"};
+  const app=nodes.find(n=>n.type==="app");if(app)r.app={name:"App box",meta:app.props.instance_type,state:"pending",kind:"ec2"};
+  const gpu=nodes.find(n=>n.type==="gpu");if(gpu)r.gpu={name:"GPU box",meta:gpu.props.instance_type,state:"pending",kind:"ec2",desired:gpu.props.desired_state};
+  if(gpu&&nodes.some(n=>n.type==="ebs"))r.ebs={name:"Data volume",meta:"gp3",state:"pending",kind:"ebs"};
+  return r;}
+function renderMonitor(){const grid=$("resGrid");grid.innerHTML="";const ent=Object.entries(monRes);let run=0;
+  for(const[id,r]of ent){if(r.state==="running")run++;const el=document.createElement("div");el.className="res"+(r.state==="error"?" err":"");
+    el.innerHTML=`<div class="top"><span class="name">${r.name}</span><span class="badge s-${r.state}">${r.state}</span></div>
+      <div class="meta">${r.meta}${r.ip?" · "+r.ip:""}</div><div class="actions">${monActions(id,r)}</div>`;grid.appendChild(el);}
+  if(!ent.length)grid.innerHTML=`<div class="hint">Nothing deployed yet. Design a stack and hit <b>Push &amp; Implement</b>.</div>`;
+  $("tResources").textContent=ent.length;$("tRunning").textContent=run;
+  const dep=ent.length>0;$("destroyBtn").disabled=!dep;
+  $("stackState").textContent=dep?(run?"deployed · live":"deployed · idle"):"not deployed";
+  $("stackState").className="badge "+(dep?(run?"s-running":"s-stopped"):"s-absent");updateCost();renderAssets();renderFlow();renderMonLinks();}
+function curLinks(){return (allLinks[curProject||"_scratch"])||{};}
+function renderMonLinks(){const links=curLinks(),ids=Object.keys(links),sec=$("monLinksSec");
+  if(!ids.length){sec.style.display="none";return;}
+  sec.style.display="";$("monLinks").innerHTML=ids.map(id=>{const l=links[id];
+    return `<a class="linkchip" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.name)} ↗</a>`;}).join("");}
+function monActions(id,r){if(r.kind!=="ec2"||["absent","pending"].includes(r.state))return"";
+  if(r.state==="running"||r.state==="error")return `<button class="btn btn-sm btn-warn" onclick="monHalt('${id}')">⏸ Halt</button><button class="btn btn-sm btn-bad" onclick="monTerminate('${id}')">✕ Terminate</button>`;
+  return `<button class="btn btn-sm btn-ok" onclick="monResume('${id}')">▶ Resume</button><button class="btn btn-sm btn-bad" onclick="monTerminate('${id}')">✕ Terminate</button>`;}
+
+// live chart + flow + assets
+function renderAssets(){const s=$("assetStrip");s.innerHTML="";
+  for(const[id,r]of Object.entries(monRes)){s.innerHTML+=`<span class="apill"><span class="dot ${r.state}"></span>${r.name}</span>`;}}
+function flowStages(){const order=["cloudfront","waf","lb","app","gpu"];return order.filter(k=>monRes[k]).map(k=>({k,r:monRes[k]}));}
+function renderFlow(){const svg=$("flow");const st=flowStages();if(!st.length){svg.innerHTML="";return;}
+  const W=900,bw=120,gap=(W-bw*st.length)/(st.length+1),y=24,bh=44;let h="";
+  st.forEach((s,i)=>{const x=gap+(bw+gap)*i;const col=s.r.state==="error"?"var(--bad)":s.r.state==="running"?"var(--ok)":s.r.state==="stopped"?"var(--idle)":"var(--warn)";
+    if(i<st.length-1){const x2=gap+(bw+gap)*(i+1);const cls="flow-line"+(flowErr?" badl":flowTraffic>70?" warnl":"")+(monTimer?"":" off");
+      h+=`<path class="${cls}" d="M ${x+bw} ${y+bh/2} L ${x2} ${y+bh/2}"/>`;}
+    h+=`<rect class="stage-box" x="${x}" y="${y}" width="${bw}" height="${bh}" rx="9" style="stroke:${col}"/>
+        <circle cx="${x+14}" cy="${y+bh/2}" r="5" fill="${col}"/>
+        <text x="${x+28}" y="${y+bh/2-2}" fill="var(--text)" font-size="12" font-weight="600">${esc(s.r.name)}</text>
+        <text x="${x+28}" y="${y+bh/2+13}" fill="var(--mute)" font-size="10">${esc(s.r.state)}</text>`;});
+  svg.innerHTML=h;}
+function drawChart(){const cv=$("liveChart");if(!cv.getContext)return;const ctx=cv.getContext("2d");const W=cv.width,H=cv.height;
+  ctx.clearRect(0,0,W,H);ctx.strokeStyle="#16343000";
+  // grid
+  ctx.strokeStyle="rgba(138,160,162,.15)";ctx.lineWidth=1;for(let i=1;i<4;i++){const y=H*i/4;ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+  if(chartData.length<2)return;const max=Math.max(100,...chartData);const step=W/(60-1);
+  // area
+  ctx.beginPath();ctx.moveTo(0,H);chartData.forEach((v,i)=>{const x=i*step,y=H-(v/max)*(H-10)-4;ctx.lineTo(x,y);});
+  ctx.lineTo((chartData.length-1)*step,H);ctx.closePath();ctx.fillStyle=flowErr?"rgba(239,106,106,.18)":"rgba(21,184,166,.16)";ctx.fill();
+  // line
+  ctx.beginPath();chartData.forEach((v,i)=>{const x=i*step,y=H-(v/max)*(H-10)-4;i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
+  ctx.strokeStyle=flowErr?"#ef6a6a":"#15b8a6";ctx.lineWidth=2;ctx.stroke();
+  // current value
+  ctx.fillStyle=flowErr?"#ef6a6a":"#2dd4a7";ctx.font="12px ui-monospace";ctx.fillText(Math.round(chartData[chartData.length-1])+" req/s",8,16);}
+function tick(){
+  // simulate traffic as a random walk, higher if running assets
+  const base=Object.values(monRes).filter(r=>r.state==="running").length*18+10;
+  flowTraffic=Math.max(0,Math.min(100,(chartData[chartData.length-1]||base)+(Math.random()*30-15)));
+  if(flowErr)flowTraffic=Math.max(0,flowTraffic-8);
+  chartData.push(flowTraffic);if(chartData.length>60)chartData.shift();
+  $("tRps").textContent=Math.round(flowTraffic);
+  // random incident ~3% per tick if none active
+  if(!flowErr&&Math.random()<0.03){const ec=Object.entries(monRes).filter(([,r])=>r.kind==="ec2"&&r.state==="running");if(ec.length)raiseIncident(ec[Math.floor(Math.random()*ec.length)][0]);}
+  // auto-recover after a while
+  if(flowErr){flowErr.ttl--;if(flowErr.ttl<=0)clearIncident();}
+  drawChart();renderFlow();renderAssets();
+}
+function raiseIncident(id){flowErr={id,ttl:6};if(monRes[id])monRes[id].state="error";
+  $("alertBanner").classList.remove("hidden");$("alertBanner").innerHTML=`🚨 <b>Alert:</b> ${monRes[id]?.name||id} is unhealthy — elevated 5xx / failed health checks.`;
+  log("ALERT: "+(monRes[id]?.name||id)+" unhealthy (health-check failing)","err");renderMonitor();}
+function clearIncident(){if(flowErr&&monRes[flowErr.id])monRes[flowErr.id].state="running";flowErr=null;$("alertBanner").classList.add("hidden");log("incident cleared — asset recovered","ok");renderMonitor();}
+function simIncident(){const ec=Object.entries(monRes).filter(([,r])=>r.kind==="ec2"&&r.state==="running");if(!ec.length){log("no running asset to fault","warn");return;}raiseIncident(ec[0][0]);}
+function startMonitoring(){if(monTimer)return;if(!Object.keys(monRes).length)Object.assign(monRes,deriveMonFromGraph()),Object.values(monRes).forEach(r=>r.state=r.kind==="ec2"&&r.desired==="stopped"?"stopped":"running");
+  $("liveStatus").textContent="live";$("liveStatus").className="badge s-running";$("monToggle").textContent="■ Stop monitoring";$("monToggle").className="btn btn-sm btn-warn";
+  monTimer=setInterval(tick,1000);log("live monitoring started","ok");renderMonitor();}
+function stopMonitoring(){clearInterval(monTimer);monTimer=null;flowErr=null;$("alertBanner").classList.add("hidden");
+  $("liveStatus").textContent="stopped";$("liveStatus").className="badge s-absent";$("monToggle").textContent="▶ Start monitoring";$("monToggle").className="btn btn-sm btn-ok";
+  log("live monitoring stopped","warn");renderFlow();}
+function toggleMonitoring(){monTimer?stopMonitoring():startMonitoring();}
+
+function simPush(cfg){Object.assign(monRes,deriveMonFromGraph());renderMonitor();log("terraform apply — simulated.");
+  const ids=Object.keys(monRes);let i=0;(function step(){if(i>=ids.length){log("Apply complete (simulated).","ok");if(curProject)setProjectStatus(curProject,"pushed");return;}
+    const id=ids[i++];setTimeout(()=>{monRes[id].state=(id==="gpu")?(monRes.gpu.desired||"stopped"):"running";renderMonitor();log(`${id} → ${monRes[id].state}`,"ok");step();},450);})();}
+function monHalt(id){if(MODE==="live")return liveRun("/api/action",{action:"halt"});simState(id,"stopped");}
+function monResume(id){if(MODE==="live")return liveRun("/api/action",{action:"resume"});simState(id,"running");}
+function monTerminate(id){if(!confirm(`Terminate ${monRes[id].name}?`))return;if(MODE==="live")return liveRun("/api/action",{action:"terminate",target:id});
+  monRes[id].state="pending";renderMonitor();setTimeout(()=>{delete monRes[id];renderMonitor();log(id+" destroyed.","err");},900);}
+function simState(id,st){monRes[id].state="pending";renderMonitor();setTimeout(()=>{monRes[id].state=st;renderMonitor();log(`${id} → ${st}`,st==="running"?"ok":"warn");},1000);}
+function destroyAll(){if(!confirm("terraform destroy — tear down ALL resources?"))return;if(MODE==="live")return liveRun("/api/action",{action:"destroy"});
+  Object.values(monRes).forEach(r=>r.state="pending");renderMonitor();setTimeout(()=>{for(const k of Object.keys(monRes))delete monRes[k];renderMonitor();log("Destroy complete (simulated).","err");},1200);}
+
+// ===========================================================================
+// LIVE backend
+// ===========================================================================
+async function detectBackend(){try{const s=await(await fetch("/api/status",{cache:"no-store"})).json();MODE="live";
+    const ok=!!s.terraform,b=$("modeBadge");b.textContent=ok?"LIVE · terraform":"LIVE · terraform MISSING";
+    b.style.color=ok?"var(--ok)":"var(--bad)";b.style.borderColor=ok?"var(--ok)":"var(--bad)";
+    log("Connected to control-plane. terraform = "+(ok?(s.version||"yes"):"NOT FOUND"),ok?"ok":"err");
+    if(s.config?.region)$("region").value=s.config.region;await detectAws();await loadLinksLive();await refresh();
+  }catch(e){MODE="sim";log("No control-plane — simulated mode. Serve ui/ from control-plane/server.py to go live + connect AWS.","warn");}
+  renderProjects();}
+async function streamPost(url,body){let resp;try{resp=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:body===undefined?null:JSON.stringify(body)});}
+  catch(e){log("request failed: "+e,"err");return 1;}
+  if(!resp.ok){let t="";try{t=JSON.stringify(await resp.json());}catch{}log("HTTP "+resp.status+" "+t,"err");return 1;}
+  const reader=resp.body.getReader(),dec=new TextDecoder();let buf="",rc=0;
+  while(true){const{value,done}=await reader.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
+    while((i=buf.indexOf("\n\n"))>=0){const chunk=buf.slice(0,i);buf=buf.slice(i+2);let ev="",data=[];
+      chunk.split("\n").forEach(l=>{if(l.startsWith("event:"))ev=l.slice(6).trim();else if(l.startsWith("data:"))data.push(l.slice(5).replace(/^ /,""));});
+      const text=data.join("\n");if(ev==="cmd")log(text);else if(ev==="error"){log(text,"err");rc=1;}else if(ev==="failed"){log("terraform exited "+text,"err");rc=+text||1;}else if(ev==="done"){}else log(text,/\b(error|Error|failed)\b/.test(text)?"err":"");}}
+  return rc;}
+async function liveRun(url,body){switchConsole(true);const rc=await streamPost(url,body);await refresh();return rc;}
+async function refresh(){if(MODE!=="live"){renderMonitor();return;}
+  try{const d=await(await fetch("/api/state",{cache:"no-store"})).json();if(d.error){log(d.error,"err");return;}
+    for(const k of Object.keys(monRes))delete monRes[k];Object.assign(monRes,d.resources||{});renderMonitor();if(d.outputs?.odoo_url)log("odoo_url = "+d.outputs.odoo_url,"ok");}catch(e){log("state fetch failed: "+e,"err");}}
+
+// ---- misc UI ----
+function switchView(v){document.querySelectorAll(".view").forEach(x=>x.classList.remove("active"));document.querySelectorAll(".tab").forEach(x=>x.classList.remove("active"));
+  $("view-"+v).classList.add("active");document.querySelector(`.tab[data-view="${v}"]`)?.classList.add("active");
+  if(v==="monitor")renderMonitor();if(v==="projects")renderProjects();if(v==="simulation")renderSimulation();}
+function clearCanvas(){if(!confirm("Clear the whole design?"))return;nodes=[];edges=[];clearSel();markDirty();log("canvas cleared","warn");}
+function toggleTheme(){const r=document.documentElement;r.setAttribute("data-theme",r.getAttribute("data-theme")==="dark"?"light":"dark");}
+let conOpen=true;function toggleConsole(){switchConsole(!conOpen);}
+function switchConsole(open){conOpen=open;$("console").classList.toggle("hidden",!open);$("conbar").classList.toggle("closed",!open);document.querySelector("main").style.paddingBottom=open?"150px":"0";}
+
+// ---- seed ----
+function seed(){const mk=(type,x,y,p)=>{const d=NODE_DEFS[type];const n={id:"n"+(uid++),type,label:d.label,x,y,props:Object.assign(JSON.parse(JSON.stringify(d.props)),p||{})};nodes.push(n);return n;};
+  const cf=mk("cloudfront",80,70),waf=mk("waf",80,230),lb=mk("lb",340,150),vpc=mk("vpc",340,330),sub=mk("subnet",600,330),igw=mk("igw",600,490),sg=mk("sg",860,490),
+    app=mk("app",860,150),gpu=mk("gpu",860,320),ebs=mk("ebs",1130,320),k8s=mk("k8s",1130,120),docker=mk("docker",1400,120),argo=mk("argocd",1400,260),
+    jen=mk("jenkins",1130,480),prom=mk("prometheus",1400,420),graf=mk("grafana",1660,420),spark=mk("spark",860,620);
+  const E=(a,b)=>edges.push({id:"e"+(uid++),source:a.id,target:b.id});
+  E(cf,lb);E(waf,cf);E(lb,app);E(lb,sg);E(sub,vpc);E(igw,vpc);E(sg,vpc);E(app,sub);E(gpu,sub);E(app,sg);E(gpu,sg);E(ebs,gpu);E(k8s,sub);E(docker,k8s);E(argo,k8s);E(jen,k8s);E(prom,k8s);E(prom,app);E(prom,gpu);E(graf,prom);
+  render();}
+
+buildPalette();seed();applyZoom();switchConsole(true);loadLinks();
+log("Anas Infra Monitor ready — design → simulation (auth + failure points) → push → live monitoring with direct links.");
+detectBackend();
+</script>
+</body>
+</html>

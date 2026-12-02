@@ -1,0 +1,11 @@
+# Copy to terraform.tfvars and edit — or let the web control panel write this file.
+region             = "us-east-1"
+allowed_ssh_cidrs  = ["203.0.113.4/32"] # your IP/32 — do not leave 0.0.0.0/0
+ssh_public_key     = "ssh-ed25519 AAAA... you@host"
+
+app_instance_type  = "t3.large"   # Odoo/app anchor (always on)
+
+gpu_enabled        = true
+gpu_instance_type  = "g5.xlarge"  # or g6.xlarge (L4)
+gpu_desired_state  = "stopped"    # "running" to power up for a bench/fine-tune run
+gpu_data_volume_gb = 100          # persistent model/checkpoint disk
