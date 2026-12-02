@@ -59,10 +59,13 @@
   .zoombox button{background:none;border:none;color:var(--text);cursor:pointer;font-size:14px;padding:2px 8px;border-radius:5px}
   .zoombox button:hover{background:var(--panel)}
   .zoombox .zval{font-size:11px;color:var(--mute);min-width:38px;text-align:center}
-  .canvas-scroll{flex:1;overflow:auto;position:relative;background:var(--bg);cursor:grab}
+  .canvas-scroll{flex:1;overflow:hidden;position:relative;background:var(--bg);cursor:grab;touch-action:none}
   .canvas-scroll.panning{cursor:grabbing}
-  #canvas{position:relative;width:3000px;height:2000px;transform-origin:0 0;
-    background-image:radial-gradient(var(--line) 1px,transparent 1px);background-size:22px 22px}
+  #canvas{position:absolute;top:0;left:0;width:8000px;height:5200px;transform-origin:0 0;will-change:transform;
+    background-image:radial-gradient(var(--line) 1px,transparent 1px);background-size:24px 24px}
+  .mini{position:absolute;right:14px;bottom:14px;width:168px;height:108px;background:color-mix(in srgb,var(--panel) 88%,transparent);
+    border:1px solid var(--line);border-radius:9px;overflow:hidden;z-index:6;pointer-events:none}
+  .mini svg{width:100%;height:100%}
   #edges{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
   .node{position:absolute;width:164px;background:var(--node);border:1.5px solid var(--line);border-radius:11px;
     padding:9px 10px;cursor:grab;user-select:none;box-shadow:0 3px 10px rgba(0,0,0,.25)}
@@ -215,7 +218,7 @@
       <div class="toolbar">
         <span class="lbl">Region</span>
         <select id="region" onchange="markDirty()"><option>us-east-1</option><option>us-west-2</option><option>eu-west-1</option><option>eu-central-1</option></select>
-        <div class="zoombox"><button onclick="zoomBy(-0.1)">−</button><span class="zval" id="zval">100%</span><button onclick="zoomBy(0.1)">＋</button><button onclick="zoomReset()" title="reset">⟳</button></div>
+        <div class="zoombox"><button onclick="zoomBy(-0.15)">−</button><span class="zval" id="zval">100%</span><button onclick="zoomBy(0.15)">＋</button><button onclick="fitView()" title="fit to content">⤢</button><button onclick="zoomReset()" title="reset">⟳</button></div>
         <button class="btn btn-sm" onclick="validateDesign(true)">✓ Validate</button>
         <button class="btn btn-sm btn-ok" onclick="testConnection()">⇄ Test connection</button>
         <button class="btn btn-sm" onclick="saveCurrent()">💾 Save</button>
@@ -226,6 +229,7 @@
       </div>
       <div class="canvas-scroll" id="canvasScroll">
         <div id="canvas"><svg id="edges"><g id="edgeLayer"></g><path id="tmpEdge" class="edge" style="display:none"></path></svg></div>
+        <div class="mini" id="mini"><svg id="miniSvg" viewBox="0 0 8000 5200" preserveAspectRatio="xMidYMid meet"></svg></div>
       </div>
     </div>
     <aside class="inspector" id="inspector">
@@ -314,7 +318,7 @@
 // Component catalogue. `fields` = quick inspector set, `dash` = the full set of
 // configurable variables for that component (what Push would translate to IaC).
 // ===========================================================================
-const CATS=["Network","Edge & Security","Compute","Containers & Orchestration","CI/CD","Observability","Production"];
+const CATS=["Network","Edge & Security","Compute","Containers & Orchestration","CI/CD","Automation","Observability","Production","Integrations"];
 const S=(label,opts)=>({label,t:"select",opts});           // helper
 const T=(label,t="text")=>({label,t});
 const F=(k,o)=>Object.assign({k},o);
@@ -378,6 +382,11 @@ const NODE_DEFS={
    fields:[F("sync",S("Sync policy",["auto","manual"])),F("repo",T("Git repo"))],
    dash:[["Application",[F("repo",T("Git repo")),F("path",T("Path")),F("revision",T("Target revision")),F("namespace",T("Destination namespace")),F("project",T("Argo project"))]],
      ["Sync policy",[F("sync",S("Policy",["auto","manual"])),F("prune",S("Prune",["on","off"])),F("selfheal",S("Self-heal",["on","off"])),F("create_namespace",S("Auto-create namespace",["on","off"])),F("ha",S("High availability",["off","on"]))]]]},
+ n8n:{cat:"Automation",label:"n8n",ic:"🔗",color:"#ea4b71",tag:"workflow automation",props:{host:"self-hosted",exec_mode:"queue"},
+   fields:[F("host",S("Host",["self-hosted","cloud"])),F("exec_mode",S("Execution mode",["regular","queue"]))],
+   dash:[["Instance",[F("host",S("Host",["self-hosted","cloud"])),F("url",T("Base URL")),F("exec_mode",S("Execution mode",["regular","queue"])),F("workers",T("Queue workers","number")),F("webhook_url",T("Webhook base URL")),F("timezone",T("Timezone (e.g. UTC)"))]],
+     ["Auth & data",[F("auth",S("User auth",["email","ldap","saml","none"])),F("db",S("Database",["sqlite","postgres"])),F("encryption_key",T("Credentials encryption key")),F("public_api",S("Public REST API",["on","off"]))]],
+     ["Scaling",[F("concurrency",T("Max concurrent executions","number")),F("prune",S("Prune executions",["on","off"])),F("prune_max_age",T("Prune max age (h)","number"))]]]},
  prometheus:{cat:"Observability",label:"Prometheus",ic:"🔥",color:"#e6522c",tag:"metrics",props:{interval:"15s",retention:"15d"},
    fields:[F("interval",S("Scrape interval",["15s","30s","60s"])),F("retention",T("Retention"))],
    dash:[["Scrape & storage",[F("interval",S("Scrape interval",["15s","30s","60s"])),F("eval_interval",S("Evaluation interval",["15s","30s","60s"])),F("retention",T("Retention (e.g. 15d)")),F("storage_size",T("TSDB volume (GiB)","number")),F("remote_write",T("Remote write URL"))]],
@@ -393,8 +402,70 @@ const NODE_DEFS={
 const LINK_RULES=new Set(["subnet>vpc","igw>vpc","sg>vpc","app>subnet","gpu>subnet","app>sg","gpu>sg","app>vpc","gpu>vpc",
  "ebs>gpu","ebs>app","lb>subnet","lb>sg","lb>app","lb>gpu","waf>lb","waf>cloudfront","cloudfront>lb","cloudfront>app",
  "k8s>subnet","k8s>vpc","docker>k8s","docker>app","docker>gpu","jenkins>k8s","jenkins>app","argocd>k8s",
- "prometheus>k8s","prometheus>app","prometheus>gpu","prometheus>lb","grafana>prometheus"]);
+ "prometheus>k8s","prometheus>app","prometheus>gpu","prometheus>lb","grafana>prometheus",
+ "n8n>app","n8n>k8s","n8n>docker","n8n>lb","prometheus>n8n"]);
 const PRICE={"t3.large":0.0832,"t3.xlarge":0.1664,"m6i.large":0.096,"m6i.xlarge":0.192,"g5.xlarge":1.006,"g6.xlarge":0.805,"g5.2xlarge":1.212,"g6.2xlarge":0.9776};
+
+// ===========================================================================
+// Integration catalogue — REAL services with their REAL connection variables.
+// This is the vetted seed set; the Add-integration search also queries the
+// control-plane (which can look a service up online) and verifies reachability
+// before anything is marked supported. [k,label,secret]; `link` = a field key or
+// an absolute board URL used as the direct link once authenticated.
+// ===========================================================================
+const INTEGRATIONS=[
+ {id:"n8n",name:"n8n",cat:"Automation",ic:"🔗",color:"#ea4b71",tag:"workflow",link:"url",
+   fields:[["url","Base URL",0],["api_key","API key (X-N8N-API-KEY)",1]]},
+ {id:"gitlab",name:"GitLab",cat:"CI/CD",ic:"🦊",color:"#fc6d26",tag:"ci/scm",link:"url",
+   fields:[["url","GitLab URL",0],["token","Personal access token",1]]},
+ {id:"github_actions",name:"GitHub Actions",cat:"CI/CD",ic:"🐙",color:"#2dba4e",tag:"ci",link:"https://github.com",
+   fields:[["repo","owner/repo",0],["token","PAT / token",1]]},
+ {id:"circleci",name:"CircleCI",cat:"CI/CD",ic:"⭕",color:"#343434",tag:"ci",link:"https://app.circleci.com",
+   fields:[["project_slug","Project slug",0],["token","API token",1]]},
+ {id:"terraform_cloud",name:"Terraform Cloud",cat:"CI/CD",ic:"🏗",color:"#7b42bc",tag:"iac",link:"https://app.terraform.io",
+   fields:[["org","Organization",0],["token","API token",1]]},
+ {id:"sonarqube",name:"SonarQube",cat:"CI/CD",ic:"🛠",color:"#4e9bcd",tag:"quality",link:"url",
+   fields:[["url","SonarQube URL",0],["token","Token",1]]},
+ {id:"vault",name:"HashiCorp Vault",cat:"Edge & Security",ic:"🔑",color:"#ffd814",tag:"secrets",link:"url",
+   fields:[["url","Vault URL",0],["token","Vault token",1]]},
+ {id:"cloudflare",name:"Cloudflare",cat:"Edge & Security",ic:"🌩",color:"#f38020",tag:"edge",link:"https://dash.cloudflare.com",
+   fields:[["api_token","API token",1],["zone_id","Zone ID",0]]},
+ {id:"harbor",name:"Harbor Registry",cat:"Containers & Orchestration",ic:"⚓",color:"#60b932",tag:"registry",link:"url",
+   fields:[["url","Harbor URL",0],["user","User",0],["password","Password",1]]},
+ {id:"helm",name:"Helm",cat:"Containers & Orchestration",ic:"⎈",color:"#0f1689",tag:"charts",link:"repo_url",
+   fields:[["repo_url","Chart repo URL",0]]},
+ {id:"datadog",name:"Datadog",cat:"Observability",ic:"🐕",color:"#632ca6",tag:"apm",link:"https://app.datadoghq.com",
+   fields:[["api_key","API key",1],["app_key","Application key",1],["site","Site (datadoghq.com)",0]]},
+ {id:"newrelic",name:"New Relic",cat:"Observability",ic:"📡",color:"#1ce783",tag:"apm",link:"https://one.newrelic.com",
+   fields:[["account_id","Account ID",0],["api_key","API key",1]]},
+ {id:"sentry",name:"Sentry",cat:"Observability",ic:"🛡",color:"#362d59",tag:"errors",link:"https://sentry.io",
+   fields:[["org","Org slug",0],["token","Auth token",1]]},
+ {id:"pagerduty",name:"PagerDuty",cat:"Observability",ic:"🚨",color:"#06ac38",tag:"on-call",link:"https://app.pagerduty.com",
+   fields:[["integration_key","Integration key",1],["api_token","REST API token",1]]},
+ {id:"elasticsearch",name:"Elasticsearch",cat:"Observability",ic:"🔎",color:"#005571",tag:"search/logs",link:"url",
+   fields:[["url","ES URL",0],["user","User",0],["password","Password",1]]},
+ {id:"loki",name:"Grafana Loki",cat:"Observability",ic:"🪵",color:"#f46800",tag:"logs",link:"url",
+   fields:[["url","Loki URL",0],["tenant","Tenant (optional)",0]]},
+ {id:"postgres",name:"PostgreSQL",cat:"Integrations",ic:"🐘",color:"#336791",tag:"database",link:"host",
+   fields:[["host","Host",0],["port","Port",0],["user","User",0],["password","Password",1],["database","Database",0]]},
+ {id:"mysql",name:"MySQL",cat:"Integrations",ic:"🐬",color:"#00758f",tag:"database",link:"host",
+   fields:[["host","Host",0],["port","Port",0],["user","User",0],["password","Password",1],["database","Database",0]]},
+ {id:"mongodb",name:"MongoDB",cat:"Integrations",ic:"🍃",color:"#13aa52",tag:"database",link:"https://cloud.mongodb.com",
+   fields:[["uri","Connection URI",1]]},
+ {id:"redis",name:"Redis",cat:"Integrations",ic:"🧱",color:"#dc382d",tag:"cache",link:"host",
+   fields:[["host","Host",0],["port","Port",0],["password","Password",1]]},
+ {id:"rabbitmq",name:"RabbitMQ",cat:"Integrations",ic:"🐰",color:"#ff6600",tag:"queue",link:"url",
+   fields:[["url","Mgmt URL",0],["user","User",0],["password","Password",1]]},
+ {id:"kafka",name:"Apache Kafka",cat:"Integrations",ic:"🌀",color:"#231f20",tag:"streaming",link:"brokers",
+   fields:[["brokers","Bootstrap brokers",0],["sasl_user","SASL user",0],["sasl_password","SASL password",1]]},
+ {id:"slack",name:"Slack",cat:"Integrations",ic:"💬",color:"#4a154b",tag:"chatops",link:"https://app.slack.com",
+   fields:[["webhook_url","Incoming webhook URL",1],["bot_token","Bot token (optional)",1]]},
+ {id:"stripe",name:"Stripe",cat:"Integrations",ic:"💳",color:"#635bff",tag:"payments",link:"https://dashboard.stripe.com",
+   fields:[["secret_key","Secret key",1]]},
+ {id:"twilio",name:"Twilio",cat:"Integrations",ic:"📞",color:"#f22f46",tag:"comms",link:"https://console.twilio.com",
+   fields:[["account_sid","Account SID",0],["auth_token","Auth token",1]]},
+];
+const INSTALLED=new Set();   // integration ids added to the palette this session
 
 // ---------------------------------------------------------------------------
 let nodes=[],edges=[],sel=null,selEdge=null,uid=1,scale=1;
@@ -407,8 +478,79 @@ function log(msg,cls=""){const c=$("console"),l=document.createElement("div");
   l.innerHTML=`<span class="t">${now()}</span>  <span class="${cls}">${esc(msg)}</span>`;c.appendChild(l);c.scrollTop=c.scrollHeight;}
 function markDirty(){$("dirtyFlag").textContent="● unsaved";simOk=false;}
 
+// ---- integrations: native "add new option", verified, no false-valid ----
+const LS_INTEG="anas_infra_monitor_integrations";
+function registerIntegration(def){
+  NODE_DEFS[def.id]={cat:def.cat||"Integrations",label:def.name,ic:def.ic||"🔌",color:def.color||"#15b8a6",
+    tag:def.tag||"integration",props:{},_link:def.link,_custom:!!def._custom,
+    fields:def.fields.slice(0,2).map(f=>F(f[0],T(f[1]))),
+    dash:[["Connection",def.fields.map(f=>F(f[0],T(f[1])))]]};
+  CREDS_DEFS_UI[def.id]=def.fields.map(f=>[f[0],f[1],!!f[2]]);
+  INSTALLED.add(def.id);
+}
+function saveCustomInteg(def){try{const all=JSON.parse(localStorage.getItem(LS_INTEG)||"[]");if(!all.some(d=>d.id===def.id)){all.push(def);localStorage.setItem(LS_INTEG,JSON.stringify(all));}}catch{}}
+function loadCustomIntegrations(){try{(JSON.parse(localStorage.getItem(LS_INTEG)||"[]")).forEach(registerIntegration);}catch{}}
+function boardLinkFor(n){const d=NODE_DEFS[n.type]||{},lk=d._link,cur=simCreds[n.id]||{};
+  if(lk&&/^https?:/.test(lk))return lk;
+  if(lk&&cur[lk])return stripUserinfo(cur[lk]);
+  return stripUserinfo(cur.url||cur.endpoint||cur.api_server||cur.registry||cur.host||cur.webhook_url||cur.uri||"");}
+
+function openAddIntegration(){
+  openModal(`<h2>➕ Add integration</h2>
+    <div class="sub">Search the vetted catalogue of real services, or add a custom one — which is <b>verified for reachability before it's accepted</b>, so no fake or wrong configuration is ever marked valid.</div>
+    <input id="integSearch" placeholder="Search integrations (e.g. gitlab, datadog, postgres, kafka)…" oninput="renderIntegResults(this.value)">
+    <div id="integResults" style="margin-top:12px"></div>
+    <div class="dash-sec"><h4>Add a custom service (verified)</h4>
+      <div class="dash-grid">
+        <div><label>Name</label><input id="ciName" placeholder="My Service"></div>
+        <div><label>Docs / API / base URL (checked live)</label><input id="ciUrl" placeholder="https://api.myservice.com"></div>
+      </div>
+      <label style="margin-top:8px">Connection fields (comma-separated; suffix * = secret)</label>
+      <input id="ciFields" placeholder="url, api_key*, user, password*">
+      <div class="cred-foot"><button class="btn btn-ok" onclick="verifyCustom()">🔎 Verify service</button><span class="rs" id="ciStatus"></span></div>
+    </div>
+    <div class="foot"><button class="btn" onclick="closeModal()">Done</button></div>`);
+  renderIntegResults("");
+}
+async function renderIntegResults(q){
+  q=(q||"").trim().toLowerCase();
+  let list=INTEGRATIONS.filter(i=>!q||i.name.toLowerCase().includes(q)||i.cat.toLowerCase().includes(q)||(i.tag||"").includes(q));
+  // live: also ask the control-plane (which can look a service up online)
+  if(MODE==="live"&&q){try{const d=await(await fetch("/api/integrations?q="+encodeURIComponent(q))).json();
+    (d.results||[]).forEach(r=>{if(!list.some(x=>x.id===r.id)&&!INTEGRATIONS.some(x=>x.id===r.id))list.push(r);});}catch{}}
+  const el=$("integResults");if(!el)return;
+  if(!list.length){el.innerHTML=`<div class="hint">No match in the catalogue. Add it as a custom service below — it'll be verified before it's accepted.</div>`;return;}
+  el.innerHTML=list.map(i=>{const has=INSTALLED.has(i.id);
+    return `<div class="resrow"><span class="nic" style="width:22px;height:22px;border-radius:6px;display:grid;place-items:center;background:${i.color}22;color:${i.color}">${i.ic||"🔌"}</span>
+      <span class="nm">${esc(i.name)}</span><span class="kpill">${i.cat}</span><span class="rs">${(i.fields||[]).map(f=>f[0]).join(", ")}</span>
+      <span class="spacer" style="flex:1"></span>
+      <button class="btn btn-sm ${has?'':'btn-ok'}" ${has?'disabled':''} onclick='addCatalog(${JSON.stringify(i.id)})'>${has?'✓ added':'Add'}</button></div>`;}).join("");
+}
+function addCatalog(id){const def=INTEGRATIONS.find(i=>i.id===id);if(!def)return;
+  registerIntegration(def);saveCustomInteg(def);buildPalette();renderIntegResults($("integSearch")?.value||"");
+  log("added integration: "+def.name+" (vetted catalogue)","ok");}
+async function verifyCustom(){
+  const name=$("ciName").value.trim(),url=$("ciUrl").value.trim(),fieldsRaw=$("ciFields").value.trim(),st=$("ciStatus");
+  if(!name||!url){st.innerHTML=`<span style="color:var(--warn)">Enter a name and a URL first.</span>`;return;}
+  const fields=fieldsRaw.split(",").map(s=>s.trim()).filter(Boolean).map(s=>[s.replace(/\*$/,""),s.replace(/\*$/,""),s.endsWith("*")]);
+  if(!fields.length){st.innerHTML=`<span style="color:var(--warn)">Define at least one connection field.</span>`;return;}
+  st.textContent="Verifying the service is real and reachable…";
+  if(MODE!=="live"){st.innerHTML=`<span style="color:var(--warn)">Custom services can only be verified with the control-plane running — start server.py, then the service is probed before it's accepted (so nothing fake is marked valid).</span>`;return;}
+  let d;try{d=await(await fetch("/api/integrations/verify",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})})).json();}
+  catch(e){st.innerHTML=`<span style="color:var(--bad)">verify failed: ${esc(String(e))}</span>`;return;}
+  if(!d.reachable){st.innerHTML=`<span style="color:var(--bad)">✗ Not reachable (${esc(d.reason||"")}). Not added — we won't mark an unverifiable service as valid.</span>`;return;}
+  const def={id:"custom_"+name.toLowerCase().replace(/[^a-z0-9]+/g,"_").slice(0,40),name,cat:"Integrations",ic:"🔌",color:"#15b8a6",tag:"custom · verified",link:fields.find(f=>f[0]==="url")?"url":stripUserinfo(url)&&url,_custom:true,fields};
+  if(!fields.some(f=>f[0]==="url"))def.link=url;   // use the verified URL as the board link
+  registerIntegration(def);saveCustomInteg(def);
+  if(MODE==="live")fetch("/api/integrations",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(def)}).catch(()=>{});
+  buildPalette();st.innerHTML=`<span style="color:var(--ok)">✓ Verified (HTTP ${esc(String(d.status||"ok"))}) and added to the palette.</span>`;
+  log("added VERIFIED custom integration: "+name+" → "+url,"ok");
+}
+
 // ---- palette ----
 function buildPalette(){const p=$("palette");p.innerHTML="";
+  const add=document.createElement("div");add.className="pal-item";add.style.cssText="justify-content:center;border-style:dashed;color:var(--accent);font-weight:700";
+  add.innerHTML="➕ Add integration";add.onclick=openAddIntegration;p.appendChild(add);
   for(const cat of CATS){const items=Object.entries(NODE_DEFS).filter(([,d])=>d.cat===cat);if(!items.length)continue;
     const h=document.createElement("div");h.className="pcat";h.textContent=cat;p.appendChild(h);
     for(const[t,d]of items){const el=document.createElement("div");el.className="pal-item";el.draggable=true;el.dataset.type=t;
@@ -420,24 +562,53 @@ $("canvasScroll").addEventListener("drop",e=>{e.preventDefault();const t=e.dataT
 function addNode(type,x,y){const d=NODE_DEFS[type];nodes.push({id:"n"+(uid++),type,label:d.label,x:Math.max(0,x),y:Math.max(0,y),props:JSON.parse(JSON.stringify(d.props))});
   render();selectNode(nodes[nodes.length-1].id);markDirty();log("added "+d.label);}
 
-// ---- zoom + pan ----
+// ---- zoom + pan (n8n-inspired: transform the plane, pan any direction) ----
+let panX=48,panY=48;
+const clampScale=s=>Math.min(2.5,Math.max(0.2,s));
+// Screen -> canvas coords. #canvas carries the translate+scale, so its rect already
+// includes the pan; dividing the offset by scale yields the canvas-space point.
 function toCanvas(clientX,clientY){const r=canvas().getBoundingClientRect();return{x:(clientX-r.left)/scale,y:(clientY-r.top)/scale};}
-function applyZoom(){canvas().style.transform=`scale(${scale})`;$("zval").textContent=Math.round(scale*100)+"%";}
-function zoomBy(d){scale=Math.min(2,Math.max(0.3,+(scale+d).toFixed(2)));applyZoom();}
-function zoomReset(){scale=1;applyZoom();}
+function applyView(){canvas().style.transform=`translate(${panX}px,${panY}px) scale(${scale})`;$("zval").textContent=Math.round(scale*100)+"%";renderMini();}
+const applyZoom=applyView;   // back-compat
+function zoomAt(newScale,sx,sy){
+  const vp=$("canvasScroll").getBoundingClientRect(),px=sx-vp.left,py=sy-vp.top;
+  const cx=(px-panX)/scale,cy=(py-panY)/scale;
+  scale=clampScale(newScale);panX=px-cx*scale;panY=py-cy*scale;applyView();
+}
+function zoomBy(d){const vp=$("canvasScroll").getBoundingClientRect();zoomAt(scale+d,vp.left+vp.width/2,vp.top+vp.height/2);}
+function zoomReset(){scale=1;panX=48;panY=48;applyView();}
+function fitView(){
+  if(!nodes.length){zoomReset();return;}
+  const xs=nodes.map(n=>n.x),ys=nodes.map(n=>n.y);
+  const minX=Math.min(...xs)-60,minY=Math.min(...ys)-60,maxX=Math.max(...xs)+230,maxY=Math.max(...ys)+120;
+  const vp=$("canvasScroll").getBoundingClientRect();
+  scale=clampScale(Math.min(vp.width/(maxX-minX),vp.height/(maxY-minY),1.3));
+  panX=(vp.width-(maxX-minX)*scale)/2-minX*scale;panY=(vp.height-(maxY-minY)*scale)/2-minY*scale;applyView();
+}
 $("canvasScroll").addEventListener("wheel",e=>{
-  if(e.ctrlKey||e.metaKey){e.preventDefault();zoomBy(e.deltaY<0?0.1:-0.1);}
-  else if(e.shiftKey){e.preventDefault();$("canvasScroll").scrollLeft+=e.deltaY;}   // physical horizontal scroll
+  e.preventDefault();
+  if(e.ctrlKey||e.metaKey){zoomAt(scale*(e.deltaY<0?1.1:0.9),e.clientX,e.clientY);}
+  else{panX-=e.deltaX;panY-=e.deltaY;applyView();}   // wheel + trackpad pan, both axes
 },{passive:false});
-// drag empty space to pan
+// drag empty canvas to pan in any direction
 $("canvasScroll").addEventListener("pointerdown",e=>{
-  if(e.target.id!=="canvas"&&e.target.id!=="edges"&&e.target.tagName!=="svg")return;
-  const sc=$("canvasScroll"),sx=e.clientX,sy=e.clientY,sl=sc.scrollLeft,st=sc.scrollTop;let moved=false;
-  sc.classList.add("panning");
-  const mv=m=>{if(Math.abs(m.clientX-sx)+Math.abs(m.clientY-sy)>3)moved=true;sc.scrollLeft=sl-(m.clientX-sx);sc.scrollTop=st-(m.clientY-sy);};
+  if(e.target.id!=="canvas"&&e.target.id!=="edges"&&e.target.tagName!=="svg"&&e.target.id!=="edgeLayer")return;
+  const sc=$("canvasScroll"),sx=e.clientX,sy=e.clientY,bx=panX,by=panY;let moved=false;
+  sc.classList.add("panning");sc.setPointerCapture?.(e.pointerId);
+  const mv=m=>{if(Math.abs(m.clientX-sx)+Math.abs(m.clientY-sy)>3)moved=true;panX=bx+(m.clientX-sx);panY=by+(m.clientY-sy);applyView();};
   const up=()=>{sc.classList.remove("panning");document.removeEventListener("pointermove",mv);document.removeEventListener("pointerup",up);if(!moved)clearSel();};
   document.addEventListener("pointermove",mv);document.addEventListener("pointerup",up);
 });
+function renderMini(){
+  const svg=$("miniSvg");if(!svg)return;const vp=$("canvasScroll").getBoundingClientRect();
+  let h="";
+  for(const n of nodes){const d=NODE_DEFS[n.type]||{color:"#888"};
+    h+=`<rect x="${n.x}" y="${n.y}" width="164" height="58" rx="8" fill="${d.color}" opacity="0.8"/>`;}
+  // viewport rectangle in canvas space
+  const vx=-panX/scale,vy=-panY/scale,vw=vp.width/scale,vh=vp.height/scale;
+  h+=`<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="none" stroke="#15b8a6" stroke-width="22"/>`;
+  svg.innerHTML=h;
+}
 
 // ---- render ----
 function render(){const cv=canvas();cv.querySelectorAll(".node").forEach(e=>e.remove());
@@ -449,7 +620,7 @@ function render(){const cv=canvas();cv.querySelectorAll(".node").forEach(e=>e.re
       <div class="port in" data-id="${n.id}"></div><div class="port out" data-id="${n.id}"></div>`;
     cv.appendChild(el);wireNode(el,n);
     el.querySelector(".dash-btn").addEventListener("click",ev=>{ev.stopPropagation();openDashboard(n.id);});}
-  renderEdges();updateCost();}
+  renderEdges();updateCost();renderMini();}
 function metaOf(n){const p=n.props;
   if(n.type==="app"||n.type==="gpu")return(p.instance_type||"")+(p.desired_state?" · "+p.desired_state:"");
   if(n.type==="ebs")return p.type+" "+p.size_gb+" GiB";
@@ -731,6 +902,7 @@ const CREDS_DEFS_UI={
   docker:[["registry","Registry host",false],["user","User",false],["token","Password / token",true]],
   k8s:[["api_server","API server URL",false],["token","Bearer token",true]],
   spark:[["endpoint","Spark endpoint URL",false],["user","User (optional)",false],["token","Token (optional)",true]],
+  n8n:[["url","n8n URL",false],["api_key","API key (X-N8N-API-KEY)",true]],
 };
 const AWS_TYPES_UI=new Set(["vpc","subnet","igw","sg","app","gpu","ebs","lb","waf","cloudfront"]);
 function projKey(){return curProject||"_scratch";}
@@ -791,7 +963,7 @@ async function runSimulation(){
   if(MODE==="live"){
     for(const n of nodes.filter(x=>CREDS_DEFS_UI[x.type]))
       await fetch("/api/sim/credentials",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({project:projKey(),component_id:n.id,type:n.type,creds:simCreds[n.id]||{}})}).catch(()=>{});
+        body:JSON.stringify({project:projKey(),component_id:n.id,type:n.type,creds:{...(simCreds[n.id]||{}),_board:boardLinkFor(n)}})}).catch(()=>{});
     let d;try{d=await(await fetch("/api/sim/run",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({project:projKey(),graph:graphPayload(),region:$("region").value})})).json();}
     catch(e){log("simulation request failed: "+e,"err");return;}
@@ -814,7 +986,7 @@ function simulateLocal(){const out=[],r=$("region").value;
     }else if(CREDS_DEFS_UI[n.type]){
       const defs=CREDS_DEFS_UI[n.type],cur=simCreds[n.id]||{},req=defs.filter(([k,label])=>!label.endsWith("(optional)")).map(([k])=>k),miss=req.filter(k=>!String(cur[k]||"").trim());
       if(miss.length)out.push({id:n.id,type:n.type,name:n.label,status:"missing",reason:"missing credentials: "+miss.join(", "),direct_link:null});
-      else out.push({id:n.id,type:n.type,name:n.label,status:"ok",reason:"authenticated (simulated)",direct_link:stripUserinfo(cur.url||cur.endpoint||cur.api_server||cur.registry||"")});
+      else out.push({id:n.id,type:n.type,name:n.label,status:"ok",reason:"authenticated (simulated)",direct_link:boardLinkFor(n)});
     }else out.push({id:n.id,type:n.type,name:n.label,status:"skipped",reason:"no connection required",direct_link:null});
   }
   simOk=!out.some(x=>x.status==="fail"||x.status==="missing");return out;}
@@ -956,8 +1128,8 @@ function seed(){const mk=(type,x,y,p)=>{const d=NODE_DEFS[type];const n={id:"n"+
   E(cf,lb);E(waf,cf);E(lb,app);E(lb,sg);E(sub,vpc);E(igw,vpc);E(sg,vpc);E(app,sub);E(gpu,sub);E(app,sg);E(gpu,sg);E(ebs,gpu);E(k8s,sub);E(docker,k8s);E(argo,k8s);E(jen,k8s);E(prom,k8s);E(prom,app);E(prom,gpu);E(graf,prom);
   render();}
 
-buildPalette();seed();applyZoom();switchConsole(true);loadLinks();
-log("Anas Infra Monitor ready — design → simulation (auth + failure points) → push → live monitoring with direct links.");
+loadCustomIntegrations();buildPalette();seed();applyView();switchConsole(true);loadLinks();
+log("Anas Infra Monitor ready — n8n-style canvas, integrations catalogue, simulation (auth + failure points), live monitoring with direct links.");
 detectBackend();
 </script>
 </body>

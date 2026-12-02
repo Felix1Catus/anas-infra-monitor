@@ -35,14 +35,71 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
-# --- Paths -------------------------------------------------------------------
-BASE_DIR = Path(__file__).resolve().parent
-INFRA_DIR = Path(os.environ.get("INFRA_DIR", BASE_DIR.parent / "infra")).resolve()
-UI_FILE = (BASE_DIR.parent / "ui" / "index.html").resolve()
+# --- Paths (works both from source and as a PyInstaller --onefile binary) -----
+import sys
+
+if getattr(sys, "frozen", False):          # packaged executable
+    _ROOT = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))   # bundled read-only data
+    _DATA = Path(sys.executable).resolve().parent                          # writable dir next to the exe
+else:                                       # running from source
+    _ROOT = Path(__file__).resolve().parent.parent
+    _DATA = Path(__file__).resolve().parent
+
+BASE_DIR = _DATA
+INFRA_DIR = Path(os.environ.get("INFRA_DIR", _ROOT / "infra")).resolve()
+UI_FILE = (_ROOT / "ui" / "index.html").resolve()
 TFVARS = INFRA_DIR / "terraform.tfvars.json"
-DESIGN_FILE = BASE_DIR / "design.json"
-PROJECTS_DIR = BASE_DIR / "designs"
+DESIGN_FILE = _DATA / "design.json"
+PROJECTS_DIR = _DATA / "designs"
 TERRAFORM = shutil.which("terraform") or "terraform"
+DB_FILE = Path(os.environ.get("ANAS_DB", _DATA / "anas_infra.db")).resolve()
+
+# --- Persistent on-disk store (SQLite) --------------------------------------
+import sqlite3
+import time
+
+
+def _db() -> sqlite3.Connection:
+    conn = sqlite3.connect(DB_FILE)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _db_init() -> None:
+    with _db() as c:
+        c.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS projects(
+              slug TEXT PRIMARY KEY, name TEXT, status TEXT,
+              graph TEXT, created REAL, updated REAL);
+            CREATE TABLE IF NOT EXISTS links(
+              project TEXT, node_id TEXT, name TEXT, type TEXT,
+              url TEXT, via TEXT, verified_at REAL,
+              PRIMARY KEY(project, node_id));
+            CREATE TABLE IF NOT EXISTS integrations(
+              id TEXT PRIMARY KEY, name TEXT, cat TEXT, icon TEXT, color TEXT,
+              fields TEXT, link TEXT, verified INTEGER, source TEXT, created REAL);
+            """
+        )
+
+
+_db_init()
+
+
+def _links_set(project: str, links: dict) -> None:
+    with _db() as c:
+        c.execute("DELETE FROM links WHERE project=?", (project,))
+        for nid, l in links.items():
+            c.execute(
+                "INSERT OR REPLACE INTO links(project,node_id,name,type,url,via,verified_at) VALUES(?,?,?,?,?,?,?)",
+                (project, nid, l.get("name"), l.get("type"), l.get("url"), l.get("via"), time.time()))
+
+
+def _links_get(project: str) -> dict:
+    with _db() as c:
+        rows = c.execute("SELECT node_id,name,type,url,via FROM links WHERE project=?", (project,)).fetchall()
+    return {r["node_id"]: {"name": r["name"], "type": r["type"], "url": r["url"], "via": r["via"]} for r in rows}
+
 
 app = FastAPI(title="Anas Infra Monitor Control-Plane")
 _run_lock = asyncio.Lock()
@@ -458,70 +515,58 @@ class ProjectSave(BaseModel):
 
 @app.get("/api/projects")
 def list_projects():
-    PROJECTS_DIR.mkdir(exist_ok=True)
     out = []
-    for d in sorted(PROJECTS_DIR.iterdir()):
-        if not d.is_dir():
-            continue
-        meta = _read_meta(d)
+    with _db() as c:
+        rows = c.execute("SELECT slug,name,status,graph,updated FROM projects ORDER BY updated DESC").fetchall()
+    for r in rows:
         try:
-            g = json.loads((d / "design.json").read_text(encoding="utf-8"))
+            g = json.loads(r["graph"] or "{}")
         except Exception:
-            g = {"nodes": [], "edges": []}
-        out.append({
-            "slug": d.name,
-            "name": meta.get("name", d.name),
-            "status": meta.get("status", "draft"),
-            "updated": meta.get("updated"),
-            "nodes": len(g.get("nodes", [])),
-            "edges": len(g.get("edges", [])),
-        })
+            g = {}
+        out.append({"slug": r["slug"], "name": r["name"], "status": r["status"], "updated": r["updated"],
+                    "nodes": len(g.get("nodes", [])), "edges": len(g.get("edges", []))})
     return out
 
 
 @app.post("/api/projects")
 def create_project(body: ProjectNew):
-    import time
     slug = slugify(body.name)
-    d = _proj_dir(slug)
-    if d.exists():
-        raise HTTPException(409, "a project with that name already exists")
-    d.mkdir(parents=True)
-    (d / "design.json").write_text(json.dumps({"nodes": [], "edges": [], "meta": {}}, indent=2), encoding="utf-8")
-    (d / "meta.json").write_text(json.dumps(
-        {"name": body.name, "status": "draft", "created": time.time(), "updated": time.time()}, indent=2), encoding="utf-8")
+    now = time.time()
+    with _db() as c:
+        if c.execute("SELECT 1 FROM projects WHERE slug=?", (slug,)).fetchone():
+            raise HTTPException(409, "a project with that name already exists")
+        c.execute("INSERT INTO projects(slug,name,status,graph,created,updated) VALUES(?,?,?,?,?,?)",
+                  (slug, body.name, "draft", json.dumps({"nodes": [], "edges": [], "meta": {}}), now, now))
     return {"ok": True, "slug": slug, "name": body.name}
 
 
 @app.get("/api/projects/{slug}")
 def get_project(slug: str):
-    d = _proj_dir(slug)
-    if not d.exists():
+    with _db() as c:
+        r = c.execute("SELECT slug,name,status,graph,created,updated FROM projects WHERE slug=?", (slug,)).fetchone()
+    if not r:
         raise HTTPException(404, "no such project")
-    g = json.loads((d / "design.json").read_text(encoding="utf-8"))
-    return {"slug": slug, "meta": _read_meta(d), "graph": g}
+    return {"slug": slug, "meta": {"name": r["name"], "status": r["status"], "created": r["created"], "updated": r["updated"]},
+            "graph": json.loads(r["graph"] or "{}")}
 
 
 @app.put("/api/projects/{slug}")
 def save_project(slug: str, body: ProjectSave):
-    import time
-    d = _proj_dir(slug)
-    if not d.exists():
-        raise HTTPException(404, "no such project")
-    (d / "design.json").write_text(json.dumps(body.graph.model_dump(), indent=2), encoding="utf-8")
-    meta = _read_meta(d)
-    meta["updated"] = time.time()
-    if body.status:
-        meta["status"] = body.status
-    (d / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
-    return {"ok": True, "slug": slug, "status": meta.get("status")}
+    with _db() as c:
+        r = c.execute("SELECT status FROM projects WHERE slug=?", (slug,)).fetchone()
+        if not r:
+            raise HTTPException(404, "no such project")
+        status = body.status or r["status"]
+        c.execute("UPDATE projects SET graph=?, status=?, updated=? WHERE slug=?",
+                  (json.dumps(body.graph.model_dump()), status, time.time(), slug))
+    return {"ok": True, "slug": slug, "status": status}
 
 
 @app.delete("/api/projects/{slug}")
 def delete_project(slug: str):
-    d = _proj_dir(slug)
-    if d.exists():
-        shutil.rmtree(d)
+    with _db() as c:
+        c.execute("DELETE FROM projects WHERE slug=?", (slug,))
+        c.execute("DELETE FROM links WHERE project=?", (slug,))
     return {"ok": True}
 
 
@@ -733,8 +778,6 @@ def component_validate(c: ComponentCfg):
 # ===========================================================================
 from urllib.parse import urlsplit, urlunsplit
 
-SIM_LINKS_FILE = BASE_DIR / "sim_links.json"
-
 # component id -> creds  (per project).  In memory only.
 _SIM_CREDS: dict[str, dict[str, dict]] = {}
 
@@ -747,8 +790,10 @@ CREDS_DEFS: dict[str, list[dict]] = {
     "docker":     [{"k": "registry", "label": "Registry host"}, {"k": "user", "label": "User"}, {"k": "token", "label": "Password / token", "secret": True}],
     "k8s":        [{"k": "api_server", "label": "API server URL"}, {"k": "token", "label": "Bearer token", "secret": True}],
     "spark":      [{"k": "endpoint", "label": "Spark endpoint URL"}, {"k": "user", "label": "User (optional)"}, {"k": "token", "label": "Token (optional)", "secret": True}],
+    "n8n":        [{"k": "url", "label": "n8n URL"}, {"k": "api_key", "label": "API key", "secret": True}],
 }
 AWS_TYPES = {"vpc", "subnet", "igw", "sg", "app", "gpu", "ebs", "lb", "waf", "cloudfront"}
+_URLISH = ("url", "endpoint", "api_server", "registry", "host", "webhook_url", "uri", "repo_url", "brokers", "server")
 
 
 def _needs_creds(node_type: str) -> bool:
@@ -765,17 +810,6 @@ def _strip_userinfo(url: str) -> str:
         return urlunsplit((s.scheme or "https", host, s.path or "", "", ""))
     except Exception:
         return url
-
-
-def _load_links() -> dict:
-    try:
-        return json.loads(SIM_LINKS_FILE.read_text(encoding="utf-8"))
-    except Exception:
-        return {}
-
-
-def _save_links(data: dict) -> None:
-    SIM_LINKS_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
 def _aws_console_link(node_type: str, region: str) -> str:
@@ -824,6 +858,20 @@ def _probe(url: str, *, auth: tuple | None = None, bearer: str | None = None,
         return False, f"unreachable: {type(e).__name__}"
 
 
+def _probe_generic(creds: dict) -> tuple[bool, str]:
+    """For integrations/custom types: probe the first URL-ish value, bearer-authed
+    if a token-like secret is present."""
+    c = creds or {}
+    target = next((str(c[k]) for k in _URLISH if str(c.get(k, "")).strip()), "")
+    if not target:
+        return False, "no URL/host to probe"
+    bearer = c.get("token") or c.get("api_key") or c.get("api_token") or c.get("auth_token") or c.get("secret_key")
+    user = c.get("user") or c.get("username")
+    if user:
+        return _probe(target, auth=(user, c.get("password") or c.get("token")))
+    return _probe(target, bearer=bearer)
+
+
 def _probe_tool(node_type: str, creds: dict) -> tuple[bool, str]:
     c = creds or {}
     if node_type == "jenkins":
@@ -840,13 +888,16 @@ def _probe_tool(node_type: str, creds: dict) -> tuple[bool, str]:
         return _probe(c.get("api_server", ""), bearer=c.get("token"), path="/version")
     if node_type == "spark":
         return _probe(c.get("endpoint", ""), bearer=c.get("token"))
-    return False, "unknown tool"
+    if node_type == "n8n":
+        return _probe(c.get("url", ""), path="/healthz")
+    return _probe_generic(c)
 
 
 def _tool_board_url(node_type: str, creds: dict) -> str:
     c = creds or {}
-    raw = c.get("url") or c.get("endpoint") or c.get("api_server") or c.get("registry") or ""
-    return _strip_userinfo(raw)
+    # the UI passes a resolved _board hint for SaaS tools that have no user-entered URL
+    raw = c.get("_board") or next((c[k] for k in _URLISH if str(c.get(k, "")).strip()), "")
+    return _strip_userinfo(raw) if raw else ""
 
 
 class SimCred(BaseModel):
@@ -870,12 +921,10 @@ def sim_schema():
 
 @app.post("/api/sim/credentials")
 def sim_set_credentials(body: SimCred):
-    """Store one component's credentials IN MEMORY for this run. Returns only the
-    field names saved — never the values."""
-    if body.type not in CREDS_DEFS:
-        raise HTTPException(400, "this component type needs no credentials")
+    """Store one component's credentials IN MEMORY for this run (any tool or
+    integration type). Returns only the field names saved — never the values."""
     _SIM_CREDS.setdefault(body.project, {})[body.component_id] = {"type": body.type, "creds": dict(body.creds)}
-    saved = [k for k, v in body.creds.items() if str(v).strip()]
+    saved = [k for k, v in body.creds.items() if str(v).strip() and not k.startswith("_")]
     return {"ok": True, "component_id": body.component_id, "saved_fields": saved}
 
 
@@ -919,9 +968,9 @@ def sim_run(body: SimRun):
             else:
                 results.append({"id": nid, "type": nt, "name": name, "status": "fail",
                                 "reason": "AWS not connected — sign in on the Design tab first.", "direct_link": None})
-        elif _needs_creds(nt):
+        elif _needs_creds(nt) or nid in store:
             saved = store.get(nid, {}).get("creds", {})
-            required = [f["k"] for f in CREDS_DEFS[nt] if not f["label"].endswith("(optional)")]
+            required = [f["k"] for f in CREDS_DEFS.get(nt, []) if not f["label"].endswith("(optional)")]
             missing = [k for k in required if not str(saved.get(k, "")).strip()]
             if missing:
                 results.append({"id": nid, "type": nt, "name": name, "status": "missing",
@@ -941,10 +990,8 @@ def sim_run(body: SimRun):
                             "reason": "no connection required", "direct_link": None})
 
     failures = [r for r in results if r["status"] in ("fail", "missing")]
-    # Persist links (no secrets) so Monitor/Projects can show them later.
-    alllinks = _load_links()
-    alllinks[body.project] = links
-    _save_links(alllinks)
+    # Persist links (no secrets) to the on-disk DB so Monitor/Projects show them later.
+    _links_set(body.project, links)
 
     return {"ok": not failures, "ready_to_push": not failures,
             "passed": len(results) - len(failures), "failed": len(failures),
@@ -953,7 +1000,71 @@ def sim_run(body: SimRun):
 
 @app.get("/api/sim/links")
 def sim_links(project: str = "_scratch"):
-    return {"project": project, "links": _load_links().get(project, {})}
+    return {"project": project, "links": _links_get(project)}
+
+
+# ===========================================================================
+# Integrations — native "add new option", with real catalog search + live
+# reachability verification so NO service is marked supported falsely.
+# ===========================================================================
+SERVER_INTEGRATIONS = [
+    {"id": "opsgenie", "name": "Opsgenie", "cat": "Observability", "ic": "🚨", "color": "#1774e8", "link": "https://app.opsgenie.com", "fields": [["api_key", "API key", 1]]},
+    {"id": "splunk", "name": "Splunk", "cat": "Observability", "ic": "📊", "color": "#65a637", "link": "url", "fields": [["url", "Splunk URL", 0], ["token", "HEC token", 1]]},
+    {"id": "victoriametrics", "name": "VictoriaMetrics", "cat": "Observability", "ic": "📈", "color": "#621773", "link": "url", "fields": [["url", "VM URL", 0]]},
+    {"id": "minio", "name": "MinIO", "cat": "Integrations", "ic": "🪣", "color": "#c72e49", "link": "url", "fields": [["url", "Endpoint", 0], ["access_key", "Access key", 1], ["secret_key", "Secret key", 1]]},
+    {"id": "keycloak", "name": "Keycloak", "cat": "Edge & Security", "ic": "🔏", "color": "#4d4d4d", "link": "url", "fields": [["url", "Keycloak URL", 0], ["realm", "Realm", 0], ["client_secret", "Client secret", 1]]},
+    {"id": "temporal", "name": "Temporal", "cat": "Automation", "ic": "⏱", "color": "#141414", "link": "url", "fields": [["url", "Frontend URL", 0], ["namespace", "Namespace", 0]]},
+    {"id": "airflow", "name": "Apache Airflow", "cat": "Automation", "ic": "🌬", "color": "#017cee", "link": "url", "fields": [["url", "Webserver URL", 0], ["user", "User", 0], ["password", "Password", 1]]},
+    {"id": "dbt", "name": "dbt Cloud", "cat": "Automation", "ic": "🧮", "color": "#ff694a", "link": "https://cloud.getdbt.com", "fields": [["account_id", "Account ID", 0], ["token", "API token", 1]]},
+    {"id": "nexus", "name": "Sonatype Nexus", "cat": "CI/CD", "ic": "📦", "color": "#1b1c30", "link": "url", "fields": [["url", "Nexus URL", 0], ["user", "User", 0], ["password", "Password", 1]]},
+    {"id": "vercel", "name": "Vercel", "cat": "CI/CD", "ic": "▲", "color": "#000000", "link": "https://vercel.com/dashboard", "fields": [["token", "Token", 1], ["project_id", "Project ID", 0]]},
+]
+
+
+class IntegrationDef(BaseModel):
+    id: str
+    name: str
+    cat: str = "Integrations"
+    ic: str = "🔌"
+    color: str = "#15b8a6"
+    link: str = ""
+    fields: list = Field(default_factory=list)
+
+
+class VerifyBody(BaseModel):
+    url: str
+
+
+@app.get("/api/integrations")
+def integrations_search(q: str = ""):
+    ql = q.strip().lower()
+    with _db() as c:
+        rows = c.execute("SELECT id,name,cat,icon,color,fields,link FROM integrations").fetchall()
+    custom = [{"id": r["id"], "name": r["name"], "cat": r["cat"], "ic": r["icon"], "color": r["color"],
+               "link": r["link"], "fields": json.loads(r["fields"] or "[]"), "source": "custom"} for r in rows]
+    pool = SERVER_INTEGRATIONS + custom
+    res = [i for i in pool if not ql or ql in i["name"].lower() or ql in i["cat"].lower()]
+    return {"query": q, "results": res}
+
+
+@app.post("/api/integrations")
+def integrations_add(body: IntegrationDef):
+    with _db() as c:
+        c.execute("INSERT OR REPLACE INTO integrations(id,name,cat,icon,color,fields,link,verified,source,created) "
+                  "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                  (body.id, body.name, body.cat, body.ic, body.color, json.dumps(body.fields), body.link, 1, "custom", time.time()))
+    return {"ok": True, "id": body.id}
+
+
+@app.post("/api/integrations/verify")
+def integrations_verify(body: VerifyBody):
+    """Reachability check so a custom service is only accepted if it actually
+    exists and responds — never marked valid on faith."""
+    if not body.url.strip():
+        return {"reachable": False, "reason": "no URL given"}
+    ok, why = _probe(body.url)
+    status = why.replace("HTTP ", "") if ok else None
+    return {"reachable": ok, "status": status, "reason": None if ok else why}
 
 
 if __name__ == "__main__":

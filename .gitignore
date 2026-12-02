@@ -1,8 +1,13 @@
 # ---- Secrets & runtime state (NEVER commit) --------------------------------
 # Simulation credentials are held in memory only, but guard against any dumps:
-control-plane/sim_links.json      # runtime direct-link cache
+control-plane/sim_links.json      # legacy runtime direct-link cache
 control-plane/design.json         # scratch design
-control-plane/designs/            # per-project folders created at runtime
+control-plane/designs/            # legacy per-project folders
+control-plane/anas_infra.db       # persistent SQLite store (projects, links, integrations)
+control-plane/anas_infra.db-*     # SQLite WAL/SHM sidecars
+*.db
+*.db-wal
+*.db-shm
 *.env
 .env
 .env.*
