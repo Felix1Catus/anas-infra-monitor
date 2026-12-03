@@ -1,12 +1,12 @@
 ###############################################################################
-# Pharmacy AI Agent — infrastructure module variables
+# Anas Infra Monitor — infrastructure module variables
 # These are exactly the knobs the web control panel exposes to the operator.
 ###############################################################################
 
 variable "project" {
   description = "Name prefix applied to every resource and tag."
   type        = string
-  default     = "pharmacy-ai"
+  default     = "anas-infra"
 }
 
 variable "environment" {

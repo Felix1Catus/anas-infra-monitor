@@ -1,5 +1,5 @@
 ###############################################################################
-# Root stack — consumes the pharmacy-infra module.
+# Root stack — consumes the core-infra module.
 # The web control panel writes terraform.tfvars (see terraform.tfvars.example)
 # and runs `terraform apply` behind the scenes.
 ###############################################################################
@@ -14,7 +14,7 @@ terraform {
   }
   # For team use, point this at a real backend:
   # backend "s3" {
-  #   bucket = "pharmacy-ai-tfstate"
+  #   bucket = "anas-infra-tfstate"
   #   key    = "dev/terraform.tfstate"
   #   region = "us-east-1"
   # }
@@ -95,8 +95,8 @@ variable "certificate_arn" {
   default = ""
 }
 
-module "pharmacy" {
-  source = "./modules/pharmacy-infra"
+module "core" {
+  source = "./modules/core-infra"
 
   region             = var.region
   environment        = "dev"
@@ -114,10 +114,10 @@ module "front_door" {
   count  = var.enable_front_door ? 1 : 0
 
   name               = "anas-infra"
-  vpc_id             = module.pharmacy.vpc_id
-  public_subnet_ids  = module.pharmacy.public_subnet_ids
+  vpc_id             = module.core.vpc_id
+  public_subnet_ids  = module.core.public_subnet_ids
   ingress_cidrs      = var.front_door_ingress_cidrs
-  target_instance_id = module.pharmacy.app_instance_id
+  target_instance_id = module.core.app_instance_id
   target_port        = 8069
   health_check_path  = "/web/health"
   certificate_arn    = var.certificate_arn
@@ -139,17 +139,17 @@ output "front_door_cloudfront_domain" {
 }
 
 output "odoo_url" {
-  value = module.pharmacy.odoo_url
+  value = module.core.odoo_url
 }
 
 output "app_public_ip" {
-  value = module.pharmacy.app_public_ip
+  value = module.core.app_public_ip
 }
 
 output "gpu_public_ip" {
-  value = module.pharmacy.gpu_public_ip
+  value = module.core.gpu_public_ip
 }
 
 output "gpu_power_state" {
-  value = module.pharmacy.gpu_power_state
+  value = module.core.gpu_power_state
 }

@@ -21,9 +21,9 @@ control-plane/
                          simulation + credentials + direct-links endpoints
   requirements.txt
 infra/
-  main.tf                Root stack (pharmacy-infra module + wired-in front-door)
+  main.tf                Root stack (core-infra module + wired-in front-door)
   modules/
-    pharmacy-infra/      VPC, 2 public subnets, SG, app box, start/stop GPU box, EBS
+    core-infra/          VPC, 2 public subnets, SG, app box, start/stop GPU box, EBS
     front-door/          ALB + regional WAFv2 + CloudFront (gated by enable_front_door)
   terraform.tfvars.example
 ```

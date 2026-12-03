@@ -1,6 +1,6 @@
-# Pharmacy AI — Dev Infrastructure (Terraform) + Control Panel Prototype
+# Anas Infra Monitor — Dev Infrastructure (Terraform) + Control Panel Prototype
 
-Provisions the **dev/staging** cloud for the Pharmacy AI Agent on AWS. Production
+Provisions the **dev/staging** cloud for Anas Infra Monitor on AWS. Production
 runs in-house on the DGX Spark and is deliberately **not** managed here.
 
 ## What it creates
@@ -16,7 +16,7 @@ runs in-house on the DGX Spark and is deliberately **not** managed here.
 infra/
   main.tf                     # root stack — calls the module
   terraform.tfvars.example    # copy to terraform.tfvars (or let the UI write it)
-  modules/pharmacy-infra/     # the reusable module
+  modules/core-infra/         # the reusable module
     versions.tf  variables.tf  main.tf  outputs.tf
 ui/
   index.html                  # control-panel PROTOTYPE (simulated, no AWS calls)
@@ -24,8 +24,8 @@ ui/
 
 ## Use the module
 ```hcl
-module "pharmacy" {
-  source            = "./modules/pharmacy-infra"
+module "core" {
+  source            = "./modules/core-infra"
   region            = "us-east-1"
   ssh_public_key    = file("~/.ssh/id_ed25519.pub")
   allowed_ssh_cidrs = ["203.0.113.4/32"]

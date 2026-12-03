@@ -1,5 +1,5 @@
 ###############################################################################
-# Pharmacy AI Agent — dev/staging infrastructure (AWS)
+# Anas Infra Monitor — dev/staging infrastructure (AWS)
 #
 # Brings up: VPC + public subnet + IGW, a security group, an optional SSH key
 # pair, the always-on Odoo/app box, and an optional GPU box with a persistent
@@ -15,7 +15,7 @@ locals {
       Project     = var.project
       Environment = var.environment
       ManagedBy   = "terraform"
-      Module      = "pharmacy-infra"
+      Module      = "core-infra"
     },
     var.extra_tags,
   )
@@ -97,7 +97,7 @@ resource "aws_route_table_association" "public_b" {
 # --- Security group ---------------------------------------------------------
 resource "aws_security_group" "this" {
   name        = "${local.name}-sg"
-  description = "Pharmacy AI dev: SSH + Odoo UI from allowed CIDRs"
+  description = "Anas Infra dev: SSH + app UI from allowed CIDRs"
   vpc_id      = aws_vpc.this.id
 
   ingress {
